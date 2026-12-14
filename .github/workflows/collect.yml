@@ -1,0 +1,198 @@
+name: collect
+
+# 공개 실행 저장소(Open-Box): 데이터 저장소를 checkout 해 그 안의 수집 코드를 그대로 실행하고, 결과를 데이터 저장소에 커밋한다.
+# 이 저장소에는 워크플로만 둔다(수집 코드·데이터·양식 없음). 실행 로그에는 건수·성공 여부만 남기고,
+# 수집 스크립트 출력은 store/runlog/*.log 로 보내 데이터 저장소(비공개)에만 기록한다.
+#
+# 예약 시각·작업 결정은 데이터 저장소 collect/plan.py 의 CRON 표와 같아야 한다(KST, cron 은 UTC)
+on:
+  schedule:
+    - cron: "10 23 * * 0-4"  # 08:10 해외·기사(월: +신용등급)
+    - cron: "30 22 * * 5,6"  # 토·일 07:30 기사
+    - cron: "50 2 * * 1-5"   # 11:50 금리(오전)
+    - cron: "20 3 * * 1-5"   # 12:20 유동화증권
+    - cron: "20 7 * * 1-5"   # 16:20 금리(오후)
+    - cron: "35 9 * * 1-5"   # 18:35 유동화증권·공시·수신금리
+    - cron: "0 1 1,16 * *"   # 1일·16일 10:00 재무·신용등급·공사비지수
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: "rates,markets,disclosures,deposits,ratings,fin,sec,cost,news,abs,abs_full,mp 중 쉼표로 (all = abs_full·sec 제외 전체)"
+        default: "all"
+      only:
+        description: "ratings 대상 회사만(쉼표). 공개 저장소라 입력값이 실행 화면에 보임 — 필요할 때만"
+        default: ""
+
+permissions:
+  contents: read
+  issues: write  # 자동 중지·실행 취소 알림(이 저장소 Issue, 작업명·횟수만)
+
+concurrency:
+  group: collect
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    environment: data-write  # DATA_WRITE_KEY(데이터 저장소 쓰기)는 이 환경(main 한정)에만 있음
+    # 예약 160분 = 단계 제한 합계 + 여유 15분, abs_full 수동 실행만 175분 (데이터 저장소 tests/test_collect_stability.py 와 같은 기준)
+    timeout-minutes: ${{ contains(inputs.jobs, 'abs_full') && 175 || 160 }}
+    env:
+      LOG: store/runlog
+    steps:
+      - name: 데이터 저장소 받기
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        timeout-minutes: 5
+        with:
+          repository: cmryu93/Project-Box
+          ref: main
+          ssh-key: ${{ secrets.DATA_WRITE_KEY }}
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        timeout-minutes: 5
+        with:
+          python-version: "3.12"
+
+      - name: 이번 실행 범위
+        id: plan
+        timeout-minutes: 3
+        run: |
+          mkdir -p "$LOG" && rm -f "$LOG"/*.log
+          J=$(python collect/plan.py "${{ github.event.schedule }}" "${{ inputs.jobs }}" 2>"$LOG/plan.log")
+          echo "jobs=$J" >> "$GITHUB_OUTPUT"
+          echo "day=$(TZ=Asia/Seoul date +%F)" >> "$GITHUB_OUTPUT"
+          M=""
+          for m in fin ratings sec deposits disclosures; do case ",$J," in *",$m,"*) M="$M $m";; esac; done
+          case ",$J," in *",rates,"*) M="$M curve";; esac
+          echo "modes=$M" >> "$GITHUB_OUTPUT"
+          echo "실행: ${J:-없음}"
+
+      - name: 수집 전 데이터 지문
+        continue-on-error: true
+        timeout-minutes: 3
+        run: python collect/plan.py --snap "${{ steps.plan.outputs.jobs }}" > "$LOG/snap.log" 2>&1
+
+      - name: 국내 금리
+        id: rates
+        if: contains(format(',{0},', steps.plan.outputs.jobs), ',rates,')
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
+        run: python collect/rates.py > "$LOG/rates.log" 2>&1
+
+      - name: 채권시가평가수익률
+        id: mp
+        if: contains(format(',{0},', steps.plan.outputs.jobs), ',mp,')
+        continue-on-error: true
+        timeout-minutes: 10
+        run: python collect/mpyield.py > "$LOG/mp.log" 2>&1
+
+      - name: 해외 금리·환율·주가지수·원자재
+        id: markets
+        if: contains(format(',{0},', steps.plan.outputs.jobs), ',markets,')
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
+        run: python collect/markets.py > "$LOG/markets.log" 2>&1
+
+      - name: 시공사·금융사 (${{ steps.plan.outputs.modes }})
+        id: dart
+        if: steps.plan.outputs.modes != ''
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+          ONLY_COMPANIES: ${{ github.event.inputs.only || '' }}
+        run: |
+          pip install -q requests pymupdf
+          python -u collect/companies.py ${{ steps.plan.outputs.modes }} > "$LOG/companies.log" 2>&1
+
+      - name: 건설공사비지수
+        id: cost
+        if: contains(format(',{0},', steps.plan.outputs.jobs), ',cost,')
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          pip install -q requests openpyxl
+          python collect/costidx.py > "$LOG/cost.log" 2>&1
+
+      - name: 관심 시공사 기사
+        id: news
+        if: contains(format(',{0},', steps.plan.outputs.jobs), ',news,')
+        continue-on-error: true
+        timeout-minutes: 10
+        run: python collect/news.py > "$LOG/news.log" 2>&1
+
+      - name: 유동화증권
+        id: abs
+        if: contains(format(',{0},', steps.plan.outputs.jobs), ',abs,')
+        continue-on-error: true
+        timeout-minutes: 34
+        env:
+          ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
+        run: |
+          pip install -q requests pypdf pymupdf
+          python -u collect/abs.py > "$LOG/abs.log" 2>&1
+
+      - name: 유동화증권 평가서 일괄 판독 (수동 실행 abs_full)
+        id: abs_full
+        if: contains(format(',{0},', steps.plan.outputs.jobs), ',abs_full,')
+        continue-on-error: true
+        timeout-minutes: 150
+        env:
+          ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
+          ABS_PDF_MAX: "8000"
+          ABS_PDF_SECS: "7800"
+        run: |
+          pip install -q requests pypdf pymupdf
+          python -u collect/abs.py > "$LOG/abs_full.log" 2>&1
+
+      - name: 출력 스냅샷
+        continue-on-error: true
+        timeout-minutes: 5
+        run: python collect/print_snap.py --date "${{ steps.plan.outputs.day }}" > "$LOG/print_snap.log" 2>&1
+
+      # 실행 취소에도 실행(always) — 취소 시 GitHub 는 always 단계를 약 5분 안에서만 실행 → 커밋 3분 + 알림 2분
+      - name: 결과 기록·데이터 저장소 커밋
+        if: always()
+        timeout-minutes: 3
+        run: |
+          git config user.name "project-box-bot"
+          git config user.email "actions@users.noreply.github.com"
+          python collect/plan.py --record "${{ steps.plan.outputs.jobs }}" "rates=${{ steps.rates.outcome }},markets=${{ steps.markets.outcome }},mp=${{ steps.mp.outcome }},dart=${{ steps.dart.outcome }},cost=${{ steps.cost.outcome }},news=${{ steps.news.outcome }},abs=${{ steps.abs.outcome }},abs_full=${{ steps.abs_full.outcome }}" > "$LOG/record.log" 2>&1 || echo "기록 실패"
+          for f in "$LOG"/*.log; do [ -f "$f" ] && tail -n 2000 "$f" > "$f.tmp" && mv "$f.tmp" "$f"; done  # 로그는 파일당 최근 2,000줄
+          echo "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" > "$LOG/run_url.txt"
+          git add site/data store
+          if git diff --cached --quiet; then
+            echo "변경 없음"
+          else
+            git commit -q -m "data: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M') KST (${{ steps.plan.outputs.jobs }})"
+            if ! git pull --rebase -q origin main > /dev/null 2>&1; then
+              echo "::warning::데이터 파일 충돌 → 이번 실행 결과로 덮어씀"
+              git rebase --abort
+              git pull --rebase -q -X theirs origin main > /dev/null 2>&1
+            fi
+            if git push -q origin HEAD:main > /dev/null 2>&1; then echo "커밋 완료"; else echo "::error::데이터 저장소 푸시 실패"; exit 1; fi
+          fi
+
+      - name: 실패 알림
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python collect/alert.py "${{ job.status }}"
+
+      - name: 결과
+        timeout-minutes: 1
+        run: |
+          r=0
+          for p in "rates=${{ steps.rates.outcome }}" "markets=${{ steps.markets.outcome }}" "mp=${{ steps.mp.outcome }}" "dart=${{ steps.dart.outcome }}" "cost=${{ steps.cost.outcome }}" "news=${{ steps.news.outcome }}" "abs=${{ steps.abs.outcome }}" "abs_full=${{ steps.abs_full.outcome }}"; do
+            v="${p#*=}"; [ -z "$v" ] || [ "$v" = "skipped" ] && continue
+            echo "${p%%=*}: $v"; [ "$v" = "success" ] || r=1
+          done
+          echo "상세 로그는 데이터 저장소 store/runlog/ 에 있음"
+          exit $r

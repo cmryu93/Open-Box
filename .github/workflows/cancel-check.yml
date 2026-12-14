@@ -1,0 +1,53 @@
+name: cancel-check
+
+# 취소 동작 실측(수동 실행, 데이터 저장소와 무관). collect 의 「단계 제한 → 다음 단계 진행」, 「실행 취소 → always 단계 실행」 가정을 확인
+#  step_timeout  : 단계 제한(1분) 초과 → 해당 단계 failure, 다음 단계 정상 진행 기대
+#  job_timeout   : 전체 제한(2분) 초과 → 진행 단계 cancelled, always 단계 실행 기대
+#  manual_cancel : 실행 후 1분 안에 화면에서 Cancel workflow → 진행 단계 cancelled, always 단계 실행 기대
+# 결과는 실행 요약(Summary)에 표로 남음
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        type: choice
+        options: [step_timeout, job_timeout, manual_cancel]
+        default: step_timeout
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.scenario == 'job_timeout' && 2 || 8 }}
+    steps:
+      - name: 시작 시각
+        run: echo "START=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: 오래 걸리는 단계
+        id: long
+        continue-on-error: true
+        timeout-minutes: ${{ inputs.scenario == 'step_timeout' && 1 || 6 }}
+        run: sleep 300
+
+      - name: 다음 단계(일반)
+        id: next
+        run: echo "다음 단계 실행됨"
+
+      - name: always 단계
+        if: always()
+        timeout-minutes: 3
+        run: |
+          {
+            echo "| 항목 | 값 |"; echo "|---|---|"
+            echo "| 시나리오 | ${{ inputs.scenario }} |"
+            echo "| 오래 걸리는 단계 outcome | ${{ steps.long.outcome }} |"
+            echo "| 다음 단계(일반) outcome | ${{ steps.next.outcome || '실행 안 됨' }} |"
+            echo "| job.status(always 시점) | ${{ job.status }} |"
+            echo "| always 단계 시작까지 | $(( $(date +%s) - START ))초 |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          sleep 150  # 취소 후 always 단계가 얼마나 오래 허용되는지 확인
+
+      - name: always 단계 끝
+        if: always()
+        run: echo "| always 단계 종료까지 | $(( $(date +%s) - START ))초 |" >> "$GITHUB_STEP_SUMMARY"
