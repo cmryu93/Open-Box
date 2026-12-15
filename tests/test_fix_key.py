@@ -19,3 +19,11 @@ class FixKey(unittest.TestCase):
     def test_missing_header_rejected(self):
         self.assertIsNone(F.normalize(BODY))
         self.assertIsNone(F.normalize(""))
+
+
+class Diagnose(unittest.TestCase):
+    def test_messages(self):
+        self.assertIn("비어", F.diagnose(""))
+        self.assertIn("공개키", F.diagnose("ssh-ed25519 AAAAC3Nz open-box-data-read"))
+        self.assertIn("BEGIN/END 줄 없음", F.diagnose(BODY))
+        self.assertNotIn(BODY[:20], F.diagnose(BODY))  # 값 미노출

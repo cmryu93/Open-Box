@@ -20,10 +20,23 @@ def normalize(raw):
     return "\n".join([m.group(1), *lines, m.group(3)]) + "\n", lines
 
 
+def diagnose(raw):
+    """값을 드러내지 않는 형식 진단(공개 로그용)"""
+    t = (raw or "").strip()
+    if not t:
+        return "Secret 이 비어 있음"
+    if t.startswith(("ssh-ed25519", "ssh-rsa", "ecdsa-")):
+        return "공개키(ssh-ed25519 …)가 들어 있음 — Deploy key 에 등록한 공개키가 아니라 .key 파일(개인키) 내용을 넣어야 함"
+    if "BEGIN" in t or "END" in t:
+        return "BEGIN/END 줄 모양이 다름(대시 개수·문구 변형) — .key 파일 내용을 그대로 복사"
+    return f"BEGIN/END 줄 없음(길이 {len(t)}자) — 첫 줄 -----BEGIN … 부터 마지막 줄 … KEY----- 까지 전체를 넣어야 함"
+
+
 def main():
-    r = normalize(os.environ.get("K", ""))
+    raw = os.environ.get("K", "")
+    r = normalize(raw)
     if r is None:
-        print("::error::키 형식 오류(BEGIN/END 줄 없음) — Secret 에 개인키 파일 내용 전체를 넣었는지 확인")
+        print("::error::키 형식 오류 — " + diagnose(raw))
         return 1
     key, lines = r
     for line in lines:
