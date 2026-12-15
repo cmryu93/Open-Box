@@ -12,12 +12,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+      - name: 읽기 키 줄바꿈 정리
+        env:
+          K: ${{ secrets.DATA_READ_KEY }}
+        run: python3 .github/scripts/fix_key.py
       - name: 읽기 키로 데이터 저장소 받기
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: cmryu93/Project-Box
           ref: main
-          ssh-key: ${{ secrets.DATA_READ_KEY }}
+          ssh-key: ${{ env.DATA_KEY }}
           sparse-checkout: README.md
           path: data
       - name: 읽기 키가 쓰기에 막히는지
@@ -33,12 +40,19 @@ jobs:
     timeout-minutes: 5
     environment: data-write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+      - name: 쓰기 키 줄바꿈 정리
+        env:
+          K: ${{ secrets.DATA_WRITE_KEY }}
+        run: python3 .github/scripts/fix_key.py
       - name: 쓰기 키로 데이터 저장소 받기
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: cmryu93/Project-Box
           ref: main
-          ssh-key: ${{ secrets.DATA_WRITE_KEY }}
+          ssh-key: ${{ env.DATA_KEY }}
           sparse-checkout: README.md
           path: data
       - name: 쓰기 권한(실제로 올리지 않는 시험 푸시)

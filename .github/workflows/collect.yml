@@ -40,13 +40,29 @@ jobs:
     env:
       LOG: store/runlog
     steps:
+      # 키 줄바꿈 정리 스크립트를 이 저장소에서 받아 임시 폴더로 옮김(다음 단계가 작업 폴더를 데이터 저장소로 덮어씀)
+      - name: 키 정리 스크립트 받기
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        timeout-minutes: 2
+        with:
+          sparse-checkout: .github/scripts
+          path: _ob
+      - name: 키 줄바꿈 정리
+        timeout-minutes: 1
+        env:
+          K: ${{ secrets.DATA_WRITE_KEY }}
+        run: python3 _ob/.github/scripts/fix_key.py
+
       - name: 데이터 저장소 받기
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        timeout-minutes: 5
+        timeout-minutes: 3
         with:
           repository: cmryu93/Project-Box
           ref: main
-          ssh-key: ${{ secrets.DATA_WRITE_KEY }}
+          ssh-key: ${{ env.DATA_KEY }}
+      - name: 정리한 키 지우기(이후 단계 환경변수에서 제거)
+        timeout-minutes: 1
+        run: echo "DATA_KEY=" >> "$GITHUB_ENV"
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         timeout-minutes: 5
