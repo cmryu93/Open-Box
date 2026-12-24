@@ -74,7 +74,7 @@ class AllWorkflows(unittest.TestCase):
             self.assertNotIn("pull_request_target", on(wf) or {}, name)
             self.assertNotIn("upload-artifact", text, name)
             self.assertNotIn("actions/cache", text, name)
-            if name != "cancel-check.yml":  # 실행 요약은 공개 — 취소 실측 표(데이터 없음)만 허용
+            if name not in ("cancel-check.yml", "probe.yml"):  # 실행 요약은 공개 — 실측 표(데이터 값 없음)만 허용
                 self.assertNotIn("GITHUB_STEP_SUMMARY", text, name)
 
     def test_actions_pinned_by_sha(self):

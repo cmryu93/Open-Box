@@ -1,0 +1,81 @@
+name: probe
+
+# 접속 진단(수동 실행): GitHub 러너에서 KOFIA·나신평 등이 IP 차단인지, 간헐적 빈 응답인지 측정
+# 출력은 회차별 응답 코드·본문 길이·소요 시간만(데이터 값 없음). 결과는 실행 요약(Summary) 표
+on:
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: "사이트별 반복 횟수"
+        default: "10"
+      gap:
+        description: "요청 간격(초)"
+        default: "2"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: 러너 위치
+        run: |
+          ip=$(curl -s --max-time 10 https://api.ipify.org || echo "?")
+          echo "러너 공인 IP 대역: ${ip%.*}.x"
+          echo "### 러너 IP 대역: \`${ip%.*}.x\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 측정
+        env:
+          N: ${{ inputs.rounds }}
+          GAP: ${{ inputs.gap }}
+        run: |
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+          K="https://www.kofiabond.or.kr/proframeWeb/XMLSERVICES/"
+          D=$(TZ=Asia/Seoul date -d "yesterday" +%Y%m%d)
+          printf '%s' '<?xml version="1.0" encoding="utf-8"?><message><proframeHeader><pfmAppName>BIS-KOFIABOND</pfmAppName><pfmSvcName>BISLastAskPrcROPSrchSO</pfmSvcName><pfmFnName>getExistMaxDate</pfmFnName></proframeHeader><systemHeader></systemHeader><BISComDspDatDTO></BISComDspDatDTO></message>' > rates.xml
+          printf '%s' "<?xml version=\"1.0\" encoding=\"utf-8\"?><message><proframeHeader><pfmAppName>BIS-KOFIABOND</pfmAppName><pfmSvcName>BISBndSrtPrcSrchSO</pfmSvcName><pfmFnName>selectDay</pfmFnName></proframeHeader><systemHeader></systemHeader><BISBndSrtPrcDayDTO><standardDt>$D</standardDt><reportCompCd>A20000</reportCompCd><applyGbCd>C00</applyGbCd><val1>A10002</val1></BISBndSrtPrcDayDTO></message>" > mp.xml
+          REF=(-H "Referer: https://www.kofiabond.or.kr/websquare/websquare.html?w2xPath=/xml/bondint/lastrop/BISLastAskPrcDay.xml" -H "Origin: https://www.kofiabond.or.kr")
+          # 이름|방식|URL|추가옵션
+          targets=(
+            "KOFIA 금리(헤더 기본)|xml:rates.xml|$K|"
+            "KOFIA 금리(Referer 추가)|xml:rates.xml|$K|ref"
+            "KOFIA 민평(Referer 추가)|xml:mp.xml|$K|ref"
+            "KOFIA 첫 화면|get|https://www.kofiabond.or.kr/|"
+            "나신평 첫 화면|get|https://www.nicerating.com/|"
+            "나신평 등급공시 목록|get|https://www.nicerating.com/disclosure/dayRatingNews.do|"
+            "나신평 회사 등급(현대건설)|get|https://www.nicerating.com/disclosure/companyGradeInfo.do?cmpCd=1598770|"
+            "한신평 첫 화면|get|https://www.kisrating.com/|"
+            "한기평 첫 화면|get|https://www.korearatings.com/|"
+            "DART 첫 화면|get|https://dart.fss.or.kr/|"
+            "네이버(대조군)|get|https://www.naver.com/|"
+          )
+          {
+            echo "| 대상 | 성공 | 빈 응답 | 오류·시간초과 | HTTP 코드 분포 | 평균 바이트 | 평균 초 |"
+            echo "|---|---|---|---|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for t in "${targets[@]}"; do
+            IFS='|' read -r name mode url opt <<< "$t"
+            ok=0; empty=0; err=0; codes=""; bytes=0; secs=0
+            for i in $(seq 1 "$N"); do
+              args=(-s -o /tmp/b -w "%{http_code} %{size_download} %{time_total}" --max-time 20 -A "$UA")
+              [ "$opt" = "ref" ] && args+=("${REF[@]}")
+              if [[ "$mode" == xml:* ]]; then
+                args+=(-H "Content-Type: text/xml; charset=utf-8" --data-binary "@${mode#xml:}")
+              fi
+              r=$(curl "${args[@]}" "$url" 2>/dev/null) || r="000 0 20"
+              read -r c b s <<< "$r"
+              codes="$codes $c"
+              bytes=$((bytes + ${b%.*})); secs=$(awk "BEGIN{print $secs + $s}")
+              if [ "$c" = "000" ]; then err=$((err+1))
+              elif [ "${b%.*}" -lt 50 ]; then empty=$((empty+1))
+              elif [[ "$mode" == xml:* ]] && ! grep -q "<message" /tmp/b; then empty=$((empty+1))
+              else ok=$((ok+1)); fi
+              sleep "$GAP"
+            done
+            dist=$(echo $codes | tr ' ' '\n' | sort | uniq -c | awk '{printf "%s×%s ",$2,$1}')
+            avgb=$((bytes / N)); avgs=$(awk "BEGIN{printf \"%.1f\", $secs / $N}")
+            echo "$name: 성공 $ok / 빈 $empty / 오류 $err ($dist)"
+            echo "| $name | $ok | $empty | $err | $dist | $avgb | $avgs |" >> "$GITHUB_STEP_SUMMARY"
+          done
