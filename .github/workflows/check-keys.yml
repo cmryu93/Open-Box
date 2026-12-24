@@ -30,9 +30,10 @@ jobs:
       - name: 읽기 키가 쓰기에 막히는지
         working-directory: data
         run: |
-          if git push --dry-run -q origin HEAD:refs/heads/main > /dev/null 2>&1; then
+          if git push --dry-run origin HEAD:refs/heads/main > /tmp/push.log 2>&1; then
             echo "::error::읽기 키로 쓰기가 허용됨 — Deploy key 의 Allow write access 를 해제하세요"; exit 1
           fi
+          grep -iE "read only|denied|error|fatal" /tmp/push.log | head -3
           echo "읽기 키: 정상(읽기 가능, 쓰기 차단)"
 
   write-key:
@@ -58,7 +59,10 @@ jobs:
       - name: 쓰기 권한(실제로 올리지 않는 시험 푸시)
         working-directory: data
         run: |
-          git push --dry-run -q origin HEAD:refs/heads/main > /dev/null 2>&1 || { echo "::error::쓰기 키로 푸시 불가"; exit 1; }
+          if ! git push --dry-run origin HEAD:refs/heads/main > /tmp/push.log 2>&1; then
+            grep -iE "read only|denied|error|fatal|rejected|protected|rule" /tmp/push.log | head -5  # 저장소 이름·사유만(값 없음)
+            echo "::error::쓰기 키로 푸시 불가"; exit 1
+          fi
           echo "쓰기 키: 정상"
       - name: 수집 API 키 등록 여부
         env:
