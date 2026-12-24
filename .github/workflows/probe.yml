@@ -52,7 +52,7 @@ jobs:
             "네이버(대조군)|get|https://www.naver.com/|"
           )
           {
-            echo "| 대상 | 성공 | 빈 응답 | 오류·시간초과 | HTTP 코드 분포 | 평균 바이트 | 평균 초 |"
+            echo "| 대상 | 성공 | 빈 응답 | 오류 | 코드 분포(x7 연결거부·x28 시간초과·x35 TLS·x52 빈응답·x56 끊김) | 평균 바이트 | 평균 초 |"
             echo "|---|---|---|---|---|---|---|"
           } >> "$GITHUB_STEP_SUMMARY"
           for t in "${targets[@]}"; do
@@ -64,11 +64,13 @@ jobs:
               if [[ "$mode" == xml:* ]]; then
                 args+=(-H "Content-Type: text/xml; charset=utf-8" --data-binary "@${mode#xml:}")
               fi
-              r=$(curl "${args[@]}" "$url" 2>/dev/null) || r="000 0 20"
-              read -r c b s <<< "$r"
+              r=$(curl "${args[@]}" "$url" 2>/dev/null) && rc=0 || rc=$?
+              read -r c b s <<< "${r:-000 0 20}"
+              # 연결 실패는 curl 종료 코드로 구분: 6 이름해석·7 연결거부·28 시간초과·35 TLS·52 빈 응답·56 연결끊김
+              [ "$c" = "000" ] && c="x$rc"
               codes="$codes $c"
               bytes=$((bytes + ${b%.*})); secs=$(awk "BEGIN{print $secs + $s}")
-              if [ "$c" = "000" ]; then err=$((err+1))
+              if [[ "$c" == x* ]] || [ "$c" -ge 400 ]; then err=$((err+1))
               elif [ "${b%.*}" -lt 50 ]; then empty=$((empty+1))
               elif [[ "$mode" == xml:* ]] && ! grep -q "<message" /tmp/b; then empty=$((empty+1))
               else ok=$((ok+1)); fi
@@ -76,6 +78,6 @@ jobs:
             done
             dist=$(echo $codes | tr ' ' '\n' | sort | uniq -c | awk '{printf "%s×%s ",$2,$1}')
             avgb=$((bytes / N)); avgs=$(awk "BEGIN{printf \"%.1f\", $secs / $N}")
-            echo "$name: 성공 $ok / 빈 $empty / 오류 $err ($dist)"
+            echo "$name: 성공 $ok / 빈 $empty / 오류 $err ($dist) 평균 ${avgs}초"
             echo "| $name | $ok | $empty | $err | $dist | $avgb | $avgs |" >> "$GITHUB_STEP_SUMMARY"
           done
