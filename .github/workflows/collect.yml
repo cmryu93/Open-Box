@@ -77,10 +77,12 @@ jobs:
           J=$(python collect/plan.py "${{ github.event.schedule }}" "${{ inputs.jobs }}" 2>"$LOG/plan.log")
           echo "jobs=$J" >> "$GITHUB_OUTPUT"
           echo "day=$(TZ=Asia/Seoul date +%F)" >> "$GITHUB_OUTPUT"
-          M=""
-          for m in fin ratings sec deposits disclosures; do case ",$J," in *",$m,"*) M="$M $m";; esac; done
+          M=""; DD=""
+          for m in fin ratings sec; do case ",$J," in *",$m,"*) M="$M $m";; esac; done
+          for m in deposits disclosures; do case ",$J," in *",$m,"*) DD="$DD $m";; esac; done
           case ",$J," in *",rates,"*) M="$M curve";; esac
           echo "modes=$M" >> "$GITHUB_OUTPUT"
+          echo "modes_dd=$DD" >> "$GITHUB_OUTPUT"
           echo "실행: ${J:-없음}"
 
       - name: 수집 전 데이터 지문
@@ -113,17 +115,29 @@ jobs:
           ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
         run: python collect/markets.py > "$LOG/markets.log" 2>&1
 
+      # 2026-12-28: KOFIA·나신평을 쓰는 모드(fin·ratings·sec·curve)와 DART·저축은행중앙회 모드(deposits·disclosures)를 분리 — 한쪽 지연이 다른 쪽을 막지 않게
       - name: 시공사·금융사 (${{ steps.plan.outputs.modes }})
         id: dart
         if: steps.plan.outputs.modes != ''
         continue-on-error: true
-        timeout-minutes: 30
+        timeout-minutes: 20
         env:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
           ONLY_COMPANIES: ${{ github.event.inputs.only || '' }}
         run: |
           pip install -q requests pymupdf
           python -u collect/companies.py ${{ steps.plan.outputs.modes }} > "$LOG/companies.log" 2>&1
+
+      - name: 공시·수신금리 (${{ steps.plan.outputs.modes_dd }})
+        id: dart_dd
+        if: steps.plan.outputs.modes_dd != ''
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+        run: |
+          pip install -q requests pymupdf
+          python -u collect/companies.py ${{ steps.plan.outputs.modes_dd }} > "$LOG/companies_dd.log" 2>&1
 
       - name: 건설공사비지수
         id: cost
@@ -177,7 +191,7 @@ jobs:
         run: |
           git config user.name "project-box-bot"
           git config user.email "actions@users.noreply.github.com"
-          python collect/plan.py --record "${{ steps.plan.outputs.jobs }}" "rates=${{ steps.rates.outcome }},markets=${{ steps.markets.outcome }},mp=${{ steps.mp.outcome }},dart=${{ steps.dart.outcome }},cost=${{ steps.cost.outcome }},news=${{ steps.news.outcome }},abs=${{ steps.abs.outcome }},abs_full=${{ steps.abs_full.outcome }}" > "$LOG/record.log" 2>&1 || echo "기록 실패"
+          python collect/plan.py --record "${{ steps.plan.outputs.jobs }}" "rates=${{ steps.rates.outcome }},markets=${{ steps.markets.outcome }},mp=${{ steps.mp.outcome }},dart=${{ steps.dart.outcome }},dart_dd=${{ steps.dart_dd.outcome }},cost=${{ steps.cost.outcome }},news=${{ steps.news.outcome }},abs=${{ steps.abs.outcome }},abs_full=${{ steps.abs_full.outcome }}" > "$LOG/record.log" 2>&1 || echo "기록 실패"
           for f in "$LOG"/*.log; do [ -f "$f" ] && tail -n 2000 "$f" > "$f.tmp" && mv "$f.tmp" "$f"; done  # 로그는 파일당 최근 2,000줄
           echo "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" > "$LOG/run_url.txt"
           git add site/data store
@@ -206,7 +220,7 @@ jobs:
         timeout-minutes: 1
         run: |
           r=0
-          for p in "rates=${{ steps.rates.outcome }}" "markets=${{ steps.markets.outcome }}" "mp=${{ steps.mp.outcome }}" "dart=${{ steps.dart.outcome }}" "cost=${{ steps.cost.outcome }}" "news=${{ steps.news.outcome }}" "abs=${{ steps.abs.outcome }}" "abs_full=${{ steps.abs_full.outcome }}"; do
+          for p in "rates=${{ steps.rates.outcome }}" "markets=${{ steps.markets.outcome }}" "mp=${{ steps.mp.outcome }}" "dart=${{ steps.dart.outcome }}" "dart_dd=${{ steps.dart_dd.outcome }}" "cost=${{ steps.cost.outcome }}" "news=${{ steps.news.outcome }}" "abs=${{ steps.abs.outcome }}" "abs_full=${{ steps.abs_full.outcome }}"; do
             v="${p#*=}"; [ -z "$v" ] || [ "$v" = "skipped" ] && continue
             echo "${p%%=*}: $v"; [ "$v" = "success" ] || r=1
           done

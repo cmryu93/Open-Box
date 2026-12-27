@@ -46,7 +46,7 @@ class Collect(unittest.TestCase):
         self.assertIn("--record", al[0]["run"])
 
     def test_collect_steps_continue_on_error_and_log_to_file(self):
-        for sid in ("rates", "markets", "mp", "dart", "cost", "news", "abs", "abs_full"):
+        for sid in ("rates", "markets", "mp", "dart", "dart_dd", "cost", "news", "abs", "abs_full"):
             s = next(s for s in self.steps if s.get("id") == sid)
             self.assertTrue(s.get("continue-on-error"), sid)
             for line in s["run"].splitlines():
@@ -92,3 +92,14 @@ class AllWorkflows(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Split(unittest.TestCase):
+    def test_dd_modes_separate_and_recorded(self):
+        wf = load("collect.yml")
+        steps = wf["jobs"]["collect"]["steps"]
+        plan = next(s for s in steps if s.get("id") == "plan")["run"]
+        self.assertIn("for m in fin ratings sec;", plan)
+        self.assertIn("for m in deposits disclosures;", plan)
+        rec = next(s for s in steps if (s.get("name") or "").startswith("결과 기록"))["run"]
+        self.assertIn("dart_dd=${{ steps.dart_dd.outcome }}", rec)

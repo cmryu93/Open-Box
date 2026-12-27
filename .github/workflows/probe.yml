@@ -49,6 +49,10 @@ jobs:
             "한신평 첫 화면|get|https://www.kisrating.com/|"
             "한기평 첫 화면|get|https://www.korearatings.com/|"
             "DART 첫 화면|get|https://dart.fss.or.kr/|"
+            "KOFIA OpenAPI 첫 화면|get|https://openapi.kofia.or.kr/|"
+            "공공데이터포털 API(키 없이 응답 확인)|get|https://apis.data.go.kr/1160100/service/GetBondSecuritiesInfoService/getBondPriceInfo|"
+            "OpenDART API(키 없이 응답 확인)|get|https://opendart.fss.or.kr/api/list.json|"
+            "저축은행중앙회 수신금리 화면|get|https://www.fsb.or.kr/ratedepo_0100.act|"
             "네이버(대조군)|get|https://www.naver.com/|"
           )
           {

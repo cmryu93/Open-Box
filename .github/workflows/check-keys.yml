@@ -73,4 +73,14 @@ jobs:
           for k in ECOS_API_KEY DART_API_KEY; do
             if [ -n "${!k}" ]; then echo "$k: 등록됨"; else echo "::error::$k: 없음"; r=1; fi
           done
+          # 유효성(2026-12-28): 응답의 상태 코드만 출력(키·데이터 값 미출력)
+          d=$(curl -s --max-time 20 "https://opendart.fss.or.kr/api/company.json?crtfc_key=${DART_API_KEY}&corp_code=00126380" | python3 -c "import json,sys
+          try: j=json.load(sys.stdin); print(j.get('status','?'), j.get('message','')[:40] if j.get('status')!='000' else '')
+          except Exception: print('응답 없음')")
+          case "$d" in 000*) echo "DART_API_KEY: 유효";; *) echo "::error::DART_API_KEY 확인 필요 — OpenDART 응답 $d (010=등록되지 않은 키, 011=사용할 수 없는 키, 020=한도 초과)"; r=1;; esac
+          e=$(curl -s --max-time 20 "https://ecos.bok.or.kr/api/StatisticTableList/${ECOS_API_KEY}/json/kr/1/1/" | python3 -c "import json,sys
+          try:
+              j=json.load(sys.stdin); print('OK' if 'StatisticTableList' in j else j.get('RESULT',{}).get('CODE','?'))
+          except Exception: print('응답 없음')")
+          case "$e" in OK) echo "ECOS_API_KEY: 유효";; *) echo "::error::ECOS_API_KEY 확인 필요 — ECOS 응답 $e (INFO-100=인증키 무효)"; r=1;; esac
           exit $r
