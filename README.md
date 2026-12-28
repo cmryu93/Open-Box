@@ -10,6 +10,8 @@
 | check-keys.yml | 수동 | 데이터 저장소 키·API 키 등록 점검(성공·실패만 출력) |
 | cancel-check.yml | 수동 | 단계 시간 초과·실행 취소 시 동작 실측 |
 | heartbeat.yml | 매월 | 예약 실행 자동 비활성화(60일 무활동) 방지 |
+| weekly-check.yml | 매주 월 09:23 | 항목별 갱신 지연 점검 → 지연 시 Issue(메일 알림), 정상 시 닫음 |
+| probe.yml | 수동 | 수집 대상 사이트 접속 진단(응답 코드·길이·시간만) |
 
 ## 설정
 - Repository secrets: `DATA_READ_KEY`, `ECOS_API_KEY`, `DART_API_KEY`

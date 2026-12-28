@@ -1,5 +1,6 @@
 """워크플로 정적 점검(네트워크·데이터 저장소 불필요): 시간 제한, 공개 저장소 노출 경로, 액션 고정"""
 import glob
+import sys
 import os
 import re
 import unittest
@@ -103,3 +104,20 @@ class Split(unittest.TestCase):
         self.assertIn("for m in deposits disclosures;", plan)
         rec = next(s for s in steps if (s.get("name") or "").startswith("결과 기록"))["run"]
         self.assertIn("dart_dd=${{ steps.dart_dd.outcome }}", rec)
+
+
+class Weekly(unittest.TestCase):
+    def test_weekly_uses_read_key_only(self):
+        text = open(os.path.join(ROOT, ".github", "workflows", "weekly-check.yml"), encoding="utf-8").read()
+        self.assertIn("DATA_READ_KEY", text)
+        self.assertNotIn("DATA_WRITE_KEY", text)
+        wf = yaml.safe_load(text)
+        self.assertEqual(wf["permissions"], {"contents": "read", "issues": "write"})
+
+    def test_issue_decision(self):
+        sys.path.insert(0, os.path.join(ROOT, ".github", "scripts"))
+        import weekly_issue as W
+        self.assertEqual(W.decide(True, []), ("create", None))
+        self.assertEqual(W.decide(True, [5]), ("comment", 5))
+        self.assertEqual(W.decide(False, [5]), ("close", 5))
+        self.assertEqual(W.decide(False, []), (None, None))

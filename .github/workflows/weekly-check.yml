@@ -1,0 +1,48 @@
+name: weekly-check
+
+# 주간 갱신 점검(2026-12-28): 홈페이지 항목별로 갱신됐어야 할 시각이 지났는데 안 된 것을 코드로 판정(AI 호출 없음)
+# 지연이 있으면 이 저장소에 '[주간 점검] 데이터 갱신 지연' Issue 를 열거나 댓글 → GitHub 메일·앱 알림. 모두 정상이면 닫음
+# 판정 로직: 데이터 저장소 collect/freshness.py (마지막 성공 store/last_run.json vs 예약표 collect/plan.py)
+on:
+  schedule:
+    - cron: "23 0 * * 1"  # 매주 월요일 09:23 KST (주말 기사 수집 후)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+      - name: 읽기 키 줄바꿈 정리
+        env:
+          K: ${{ secrets.DATA_READ_KEY }}
+        run: python3 .github/scripts/fix_key.py
+      - name: 데이터 저장소 받기(읽기 전용)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: cmryu93/Project-Box
+          ref: main
+          ssh-key: ${{ env.DATA_KEY }}
+          sparse-checkout: |
+            collect
+            store/last_run.json
+          sparse-checkout-cone-mode: false
+          path: data
+      - name: 갱신 점검
+        id: chk
+        run: |
+          set +e
+          python3 data/collect/freshness.py --markdown > body.md
+          echo "late=$?" >> "$GITHUB_OUTPUT"
+          grep -m1 "점검 시각" body.md
+      - name: Issue 반영
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/weekly_issue.py "${{ steps.chk.outputs.late }}" body.md
