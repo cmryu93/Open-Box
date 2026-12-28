@@ -47,7 +47,7 @@ class Collect(unittest.TestCase):
         self.assertIn("--record", al[0]["run"])
 
     def test_collect_steps_continue_on_error_and_log_to_file(self):
-        for sid in ("rates", "markets", "mp", "dart", "dart_dd", "cost", "news", "abs", "abs_full"):
+        for sid in ("rates", "markets", "mp", "dart", "co_disclosures", "co_deposits", "cost", "news", "abs", "abs_full"):
             s = next(s for s in self.steps if s.get("id") == sid)
             self.assertTrue(s.get("continue-on-error"), sid)
             for line in s["run"].splitlines():
@@ -103,7 +103,8 @@ class Split(unittest.TestCase):
         self.assertIn("for m in fin ratings sec;", plan)
         self.assertIn("for m in deposits disclosures;", plan)
         rec = next(s for s in steps if (s.get("name") or "").startswith("결과 기록"))["run"]
-        self.assertIn("dart_dd=${{ steps.dart_dd.outcome }}", rec)
+        self.assertIn("co_disclosures=${{ steps.co_disclosures.outcome }}", rec)
+        self.assertIn("co_deposits=${{ steps.co_deposits.outcome }}", rec)
 
 
 class Weekly(unittest.TestCase):
