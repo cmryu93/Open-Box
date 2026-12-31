@@ -84,3 +84,7 @@ jobs:
           except Exception: print('응답 없음')")
           case "$e" in OK) echo "ECOS_API_KEY: 유효";; *) echo "::error::ECOS_API_KEY 확인 필요 — ECOS 응답 $e (INFO-100=인증키 무효)"; r=1;; esac
           exit $r
+      - name: 금융위 채권 API(선택)
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+        run: python3 .github/scripts/fsc_probe.py
