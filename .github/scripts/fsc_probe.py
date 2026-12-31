@@ -16,7 +16,7 @@ B = "https://apis.data.go.kr/1160100"
 APIS = [  # (이름, [서비스 주소 후보], [오퍼레이션 후보], 파라미터) — 금융위 V2 계열 예: /service/GetStocIssuInfoService_V2/getStocIssuInfo_V2
     ("채권기본정보", [f"{B}/service/GetBondIssuInfoService_V2", f"{B}/GetBondIssuInfoService_V2"],
      ["getBondBasiInfo_V2", "getBondBasiInfoV2", "getBondBasiInfo"], {"crno": "1146710001456"}),
-    ("채권시세정보", [f"{B}/service/GetBondSecuritiesInfoService_V3", f"{B}/GetBondSecuritiesInfoService_V3"],
+    ("채권시세정보(미사용, 참고)", [f"{B}/service/GetBondSecuritiesInfoService_V3", f"{B}/GetBondSecuritiesInfoService_V3"],
      ["getBondPriceInfo_V3", "getBondPriceInfoV3", "getBondPriceInfo"], {"basDt": D}),
     ("소매채권수익률(등급·만기별, 참고)", [f"{B}/service/GetBondInfoService"], ["getBondSecurityBenefitRate"], {"basDt": D}),
 ]
