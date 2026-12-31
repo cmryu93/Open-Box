@@ -123,6 +123,7 @@ jobs:
         timeout-minutes: 20
         env:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}  # 발행 내역: 금융위 채권기본정보 1순위(없으면 KOFIA)
           ONLY_COMPANIES: ${{ github.event.inputs.only || '' }}
         run: |
           pip install -q requests pymupdf
