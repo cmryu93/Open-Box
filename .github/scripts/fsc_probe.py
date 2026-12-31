@@ -6,16 +6,19 @@ import datetime as dt
 import json
 import os
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 
 KEY = os.environ.get("DATA_GO_KR_KEY", "").strip()
 D = (dt.date.today() - dt.timedelta(days=7)).strftime("%Y%m%d")
-APIS = [
-    ("채권기본정보", "https://apis.data.go.kr/1160100/GetBondIssuInfoService_V2",
-     ["getBondBasiInfoV2", "getBondBasiInfo", "getBondIssuInfo"], {"crno": "1146710001456"}),
-    ("채권시세정보", "https://apis.data.go.kr/1160100/GetBondSecuritiesInfoService_V3",
-     ["getBondPriceInfoV3", "getBondPriceInfo"], {"basDt": D}),
+B = "https://apis.data.go.kr/1160100"
+APIS = [  # (이름, [서비스 주소 후보], [오퍼레이션 후보], 파라미터) — 금융위 V2 계열 예: /service/GetStocIssuInfoService_V2/getStocIssuInfo_V2
+    ("채권기본정보", [f"{B}/service/GetBondIssuInfoService_V2", f"{B}/GetBondIssuInfoService_V2"],
+     ["getBondBasiInfo_V2", "getBondBasiInfoV2", "getBondBasiInfo"], {"crno": "1146710001456"}),
+    ("채권시세정보", [f"{B}/service/GetBondSecuritiesInfoService_V3", f"{B}/GetBondSecuritiesInfoService_V3"],
+     ["getBondPriceInfo_V3", "getBondPriceInfoV3", "getBondPriceInfo"], {"basDt": D}),
+    ("소매채권수익률(등급·만기별, 참고)", [f"{B}/service/GetBondInfoService"], ["getBondSecurityBenefitRate"], {"basDt": D}),
 ]
 
 
@@ -25,6 +28,8 @@ def call(base, op, extra):
     try:
         with urllib.request.urlopen(url, timeout=30) as r:
             raw = r.read().decode("utf-8", "ignore")
+    except urllib.error.HTTPError as e:
+        return None, f"HTTP {e.code}"
     except Exception as e:  # noqa: BLE001
         return None, f"{type(e).__name__}"
     try:
@@ -39,25 +44,29 @@ def main():
         print("DATA_GO_KR_KEY: 미등록(선택 항목 — 금융위 채권 API 사용 시 등록)")
         return 0
     bad = 0
-    for name, base, ops, extra in APIS:
+    for name, bases, ops, extra in APIS:
         done = False
-        for op in ops:
+        for base, op in [(b_, o) for b_ in bases for o in ops]:
+            if done:
+                break
             js, err = call(base, op, extra)
+            short = base.replace(B, "") + "/" + op
             if err:
-                print(f"{name} {op}: {err}")
+                print(f"{name} {short}: {err}")
                 continue
             h = js.get("response", {}).get("header", {})
             b = js.get("response", {}).get("body", {})
             code = h.get("resultCode")
             if code != "00":
-                print(f"{name} {op}: resultCode {code} {h.get('resultMsg', '')[:40]}")
+                print(f"{name} {short}: resultCode {code} {h.get('resultMsg', '')[:40]}")
                 continue
             items = (b.get("items") or {}).get("item") or []
             first = items[0] if isinstance(items, list) and items else (items if isinstance(items, dict) else {})
-            print(f"{name}: 정상 — 오퍼레이션 {op}, 전체 {b.get('totalCount')}건, 필드 {', '.join(first.keys())}")
+            print(f"{name}: 정상 — 주소 {short}, 전체 {b.get('totalCount')}건, 필드 {', '.join(first.keys())}")
             done = True
-            break
-        if not done:
+        if not done and name.endswith("참고)"):
+            print(f"{name}: 확인 안 됨(활용신청 안 한 API면 정상)")
+        elif not done:
             print(f"::error::{name}: 호출 실패 — 키 승인 상태 또는 오퍼레이션 이름 확인 필요")
             bad += 1
     return 1 if bad else 0
