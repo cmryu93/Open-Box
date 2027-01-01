@@ -24,4 +24,4 @@ jobs:
         timeout-minutes: 17
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
-        run: python3 .github/scripts/office_probe.py
+        run: python3 -u .github/scripts/office_probe.py
