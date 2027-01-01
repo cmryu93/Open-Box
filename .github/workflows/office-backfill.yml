@@ -80,6 +80,7 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 22
         env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}  # 리츠 보유 부동산(7일마다)
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
           DEALS_SECS: "1100"
           NAVER_MAP_CLIENT_ID: ${{ secrets.NAVER_MAP_CLIENT_ID }}
