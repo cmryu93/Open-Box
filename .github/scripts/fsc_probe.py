@@ -1,4 +1,4 @@
-"""금융위원회 채권 API 점검(2026-12-31): 응답 코드·건수·필드 이름만 출력(값 미출력)
+"""금융위원회 채권 API 점검(2026-12-31, 2027-01-01 발행정보·시세 주소 확정): 응답 코드·건수·필드 이름만 출력(값 미출력)
 오퍼레이션 이름이 문서에 명확하지 않아 후보를 차례로 시도하고 성공한 이름을 알려줌
 사용: DATA_GO_KR_KEY=... python fsc_probe.py
 """
@@ -16,9 +16,11 @@ B = "https://apis.data.go.kr/1160100"
 APIS = [  # (이름, [서비스 주소 후보], [오퍼레이션 후보], 파라미터) — 금융위 V2 계열 예: /service/GetStocIssuInfoService_V2/getStocIssuInfo_V2
     ("채권기본정보", [f"{B}/service/GetBondIssuInfoService_V2", f"{B}/GetBondIssuInfoService_V2"],
      ["getBondBasiInfo_V2", "getBondBasiInfoV2", "getBondBasiInfo"], {"crno": "1146710001456"}),
-    ("채권시세정보(미사용, 참고)", [f"{B}/service/GetBondSecuritiesInfoService_V3", f"{B}/GetBondSecuritiesInfoService_V3"],
-     ["getBondPriceInfo_V3", "getBondPriceInfoV3", "getBondPriceInfo"], {"basDt": D}),
-    ("소매채권수익률(등급·만기별, 참고)", [f"{B}/service/GetBondInfoService"], ["getBondSecurityBenefitRate"], {"basDt": D}),
+    ("채권시세정보(참고)", [f"{B}/GetBondSecuritiesInfoService_V3"], ["getBondPriceInfo_V3"], {"basDt": D}),
+    ("채권발행정보-발행자별(참고)", [f"{B}/GetBondTradInfoService_V2"], ["getIssuIssuItemStat_V2"], {"crno": "1146710001456"}),
+    ("채권발행정보-종류별(참고)", [f"{B}/GetBondTradInfoService_V2"], ["getKindIssuMatuStat_V2"], {"basDt": D}),
+    ("채권발행정보-원리금(참고)", [f"{B}/GetBondTradInfoService_V2"], ["getBondPrinAndInte_V2"], {"crno": "1146710001456"}),
+    ("소매채권수익률(등급·만기별, 참고)", [f"{B}/service/GetBondInfoService", f"{B}/GetBondInfoService"], ["getBondSecurityBenefitRate"], {"basDt": D}),
 ]
 
 
