@@ -186,7 +186,9 @@ jobs:
         timeout-minutes: 20
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
-          OFFICE_SECS: "960"
+          OFFICE_SECS: "900"
+          NAVER_MAP_CLIENT_ID: ${{ secrets.NAVER_MAP_CLIENT_ID }}
+          NAVER_MAP_CLIENT_SECRET: ${{ secrets.NAVER_MAP_CLIENT_SECRET }}
         run: python -u collect/office.py > "$LOG/office.log" 2>&1
 
       - name: 유동화증권 평가서 일괄 판독 (수동 실행 abs_full)

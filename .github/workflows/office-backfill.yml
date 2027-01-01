@@ -67,6 +67,8 @@ jobs:
           OFFICE_BACKFILL: "1"
           OFFICE_SECS: ${{ inputs.secs || '3900' }}
           OFFICE_CALLS: "4200"
+          NAVER_MAP_CLIENT_ID: ${{ secrets.NAVER_MAP_CLIENT_ID }}
+          NAVER_MAP_CLIENT_SECRET: ${{ secrets.NAVER_MAP_CLIENT_SECRET }}
         run: |
           mkdir -p "$LOG"
           r=0; python -u collect/office.py > "$LOG/office_backfill.log" 2>&1 || r=$?
