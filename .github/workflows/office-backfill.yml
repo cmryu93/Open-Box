@@ -12,6 +12,8 @@ on:
   schedule:
     - cron: "40 16 * * *"  # 01:40 KST
     - cron: "10 19 * * *"  # 04:10 KST
+    - cron: "50 11 * * *"  # 20:50 KST
+    - cron: "20 14 * * *"  # 23:20 KST
 
 permissions:
   contents: read
@@ -58,6 +60,7 @@ jobs:
           python-version: "3.12"
 
       - name: 나눠 받기
+        id: run
         timeout-minutes: 72
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
@@ -66,10 +69,12 @@ jobs:
           OFFICE_CALLS: "4200"
         run: |
           mkdir -p "$LOG"
-          python -u collect/office.py > "$LOG/office_backfill.log" 2>&1
+          r=0; python -u collect/office.py > "$LOG/office_backfill.log" 2>&1 || r=$?
+          if [ $r = 75 ]; then echo "::notice::이번 실행 서버에서 공공데이터 서버 접속 불가 → 다음 예약에 이어 받음"; echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0; fi
+          exit $r
 
       - name: 데이터 저장소 커밋
-        if: ${{ !cancelled() }}  # 실패해도 로그(비공개)는 남김
+        if: ${{ !cancelled() && steps.run.outputs.skip != '1' }}  # 실패해도 로그(비공개)는 남김
         timeout-minutes: 4
         run: |
           git config user.name "project-box-bot"
