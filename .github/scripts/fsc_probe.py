@@ -11,20 +11,36 @@ import urllib.parse
 import urllib.request
 
 KEY = os.environ.get("DATA_GO_KR_KEY", "").strip()
-D = (dt.date.today() - dt.timedelta(days=7)).strftime("%Y%m%d")
+DAYS = [d.strftime("%Y%m%d") for d in (dt.date.today() - dt.timedelta(days=i) for i in range(2, 12)) if d.weekday() < 5][:5]
+D = DAYS[0]
 B = "https://apis.data.go.kr/1160100"
 APIS = [  # (이름, [서비스 주소 후보], [오퍼레이션 후보], 파라미터) — 금융위 V2 계열 예: /service/GetStocIssuInfoService_V2/getStocIssuInfo_V2
     ("채권기본정보", [f"{B}/service/GetBondIssuInfoService_V2", f"{B}/GetBondIssuInfoService_V2"],
      ["getBondBasiInfo_V2", "getBondBasiInfoV2", "getBondBasiInfo"], {"crno": "1146710001456"}),
-    ("채권시세정보(참고)", [f"{B}/GetBondSecuritiesInfoService_V3"], ["getBondPriceInfo_V3"], {"basDt": D}),
+    ("채권시세정보(참고)", [f"{B}/GetBondSecuritiesInfoService_V3"], ["getBondPriceInfo_V3"], {"basDt": "*"}),
     ("채권발행정보-발행자별(참고)", [f"{B}/GetBondTradInfoService_V2"], ["getIssuIssuItemStat_V2"], {"crno": "1146710001456"}),
-    ("채권발행정보-종류별(참고)", [f"{B}/GetBondTradInfoService_V2"], ["getKindIssuMatuStat_V2"], {"basDt": D}),
-    ("채권발행정보-원리금(참고)", [f"{B}/GetBondTradInfoService_V2"], ["getBondPrinAndInte_V2"], {"crno": "1146710001456"}),
+    ("채권발행정보-종류별(참고)", [f"{B}/GetBondTradInfoService_V2"], ["getKindIssuMatuStat_V2"], {"basDt": "*"}),
+    ("채권발행정보-원리금(참고)", [f"{B}/GetBondTradInfoService_V2"], ["getBondPrinAndInte_V2"], {"piamPayDt": "*"}),
     ("소매채권수익률(등급·만기별, 참고)", [f"{B}/service/GetBondInfoService", f"{B}/GetBondInfoService"], ["getBondSecurityBenefitRate"], {"basDt": D}),
 ]
 
 
 def call(base, op, extra):
+    if "*" in extra.values():
+        js = err = None
+        for d in DAYS:
+            js, err = call(base, op, {k: (d if v == "*" else v) for k, v in extra.items()})
+            if js and int((js.get("response", {}).get("body", {}) or {}).get("totalCount") or 0) > 0:
+                print(f"  (조회일 {d})")
+                break
+        return js, err
+    js, err = _call(base, op, extra)
+    if err == "RemoteDisconnected":
+        js, err = _call(base, op, extra)
+    return js, err
+
+
+def _call(base, op, extra):
     q = {"serviceKey": KEY, "pageNo": "1", "numOfRows": "1", "resultType": "json", **extra}
     url = f"{base}/{op}?" + urllib.parse.urlencode(q)
     try:
