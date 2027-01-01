@@ -26,7 +26,7 @@ jobs:
   backfill:
     runs-on: ubuntu-latest
     environment: data-write
-    timeout-minutes: 100
+    timeout-minutes: 120
     env:
       LOG: store/runlog
     steps:
@@ -75,14 +75,28 @@ jobs:
           if [ $r = 75 ]; then echo "::notice::이번 실행 서버에서 공공데이터 서버 접속 불가 → 다음 예약에 이어 받음"; echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0; fi
           exit $r
 
+      # 매매 당사자 확인용 과거 공시(2016년~). 공공데이터 서버 접속 여부와 무관
+      - name: 과거 공시 이어 받기
+        if: ${{ !cancelled() }}
+        timeout-minutes: 22
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+          DEALS_SECS: "1100"
+          NAVER_MAP_CLIENT_ID: ${{ secrets.NAVER_MAP_CLIENT_ID }}
+          NAVER_MAP_CLIENT_SECRET: ${{ secrets.NAVER_MAP_CLIENT_SECRET }}
+        run: |
+          mkdir -p "$LOG"
+          python -u collect/office_deals.py --backfill > "$LOG/office_deals_backfill.log" 2>&1
+
       - name: 데이터 저장소 커밋
-        if: ${{ !cancelled() && steps.run.outputs.skip != '1' }}  # 실패해도 로그(비공개)는 남김
+        if: ${{ !cancelled() }}  # 실패해도 로그(비공개)는 남김
         timeout-minutes: 4
         run: |
           git config user.name "project-box-bot"
           git config user.email "actions@users.noreply.github.com"
           git add site/data/office.json store/office
-          grep -q "할 일 없음" "$LOG/office_backfill.log" || git add "$LOG/office_backfill.log"
+          [ ! -f "$LOG/office_backfill.log" ] || grep -q "할 일 없음" "$LOG/office_backfill.log" || git add "$LOG/office_backfill.log"
+          grep -q "할 일 없음" "$LOG/office_deals_backfill.log" || git add "$LOG/office_deals_backfill.log"
           if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
           git commit -q -m "data: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M') KST (office 과거 자료) [skip ci]"  # 배포는 다음 정기 수집 때 한꺼번에
           git pull --rebase -q origin main > /dev/null 2>&1

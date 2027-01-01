@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       jobs:
-        description: "rates,markets,disclosures,deposits,ratings,fin,sec,cost,news,abs,abs_full,mp,office 중 쉼표로 (all = abs_full·sec 제외 전체)"
+        description: "rates,markets,disclosures,deposits,ratings,fin,sec,cost,news,abs,abs_full,mp,office,office_deals 중 쉼표로 (all = abs_full·sec 제외 전체)"
         default: "all"
       only:
         description: "ratings 대상 회사만(쉼표). 공개 저장소라 입력값이 실행 화면에 보임 — 필요할 때만"
@@ -35,8 +35,8 @@ jobs:
   collect:
     runs-on: ubuntu-latest
     environment: data-write  # DATA_WRITE_KEY(데이터 저장소 쓰기)는 이 환경(main 한정)에만 있음
-    # 예약 190분 = 단계 제한 합계(179분) + 여유 11분, abs_full 수동 실행만 175분 (데이터 저장소 tests/test_collect_stability.py 와 같은 기준)
-    timeout-minutes: ${{ contains(inputs.jobs, 'abs_full') && 175 || 190 }}
+    # 예약 200분 = 단계 제한 합계(189분) + 여유 11분, abs_full 수동 실행만 175분 (데이터 저장소 tests/test_collect_stability.py 와 같은 기준)
+    timeout-minutes: ${{ contains(inputs.jobs, 'abs_full') && 175 || 200 }}
     env:
       LOG: store/runlog
     steps:
@@ -191,6 +191,19 @@ jobs:
           NAVER_MAP_CLIENT_SECRET: ${{ secrets.NAVER_MAP_CLIENT_SECRET }}
         run: python -u collect/office.py > "$LOG/office.log" 2>&1
 
+      - name: 오피스 매각 기사·공시·소유자
+        id: office_deals
+        if: contains(format(',{0},', steps.plan.outputs.jobs), ',office_deals,')
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+          DEALS_SECS: "420"
+          NAVER_MAP_CLIENT_ID: ${{ secrets.NAVER_MAP_CLIENT_ID }}
+          NAVER_MAP_CLIENT_SECRET: ${{ secrets.NAVER_MAP_CLIENT_SECRET }}
+        run: python -u collect/office_deals.py > "$LOG/office_deals.log" 2>&1
+
       - name: 유동화증권 평가서 일괄 판독 (수동 실행 abs_full)
         id: abs_full
         if: contains(format(',{0},', steps.plan.outputs.jobs), ',abs_full,')
@@ -216,7 +229,7 @@ jobs:
         run: |
           git config user.name "project-box-bot"
           git config user.email "actions@users.noreply.github.com"
-          python collect/plan.py --record "${{ steps.plan.outputs.jobs }}" "rates=${{ steps.rates.outcome }},markets=${{ steps.markets.outcome }},mp=${{ steps.mp.outcome }},dart=${{ steps.dart.outcome }},co_disclosures=${{ steps.co_disclosures.outcome }},co_deposits=${{ steps.co_deposits.outcome }},cost=${{ steps.cost.outcome }},news=${{ steps.news.outcome }},abs=${{ steps.abs.outcome }},abs_full=${{ steps.abs_full.outcome }},office=${{ steps.office.outcome }}" > "$LOG/record.log" 2>&1 || echo "기록 실패"
+          python collect/plan.py --record "${{ steps.plan.outputs.jobs }}" "rates=${{ steps.rates.outcome }},markets=${{ steps.markets.outcome }},mp=${{ steps.mp.outcome }},dart=${{ steps.dart.outcome }},co_disclosures=${{ steps.co_disclosures.outcome }},co_deposits=${{ steps.co_deposits.outcome }},cost=${{ steps.cost.outcome }},news=${{ steps.news.outcome }},abs=${{ steps.abs.outcome }},abs_full=${{ steps.abs_full.outcome }},office=${{ steps.office.outcome }},office_deals=${{ steps.office_deals.outcome }}" > "$LOG/record.log" 2>&1 || echo "기록 실패"
           for f in "$LOG"/*.log; do [ -f "$f" ] && tail -n 2000 "$f" > "$f.tmp" && mv "$f.tmp" "$f"; done  # 로그는 파일당 최근 2,000줄
           echo "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" > "$LOG/run_url.txt"
           git add site/data store
@@ -245,7 +258,7 @@ jobs:
         timeout-minutes: 1
         run: |
           r=0
-          for p in "rates=${{ steps.rates.outcome }}" "markets=${{ steps.markets.outcome }}" "mp=${{ steps.mp.outcome }}" "dart=${{ steps.dart.outcome }}" "disclosures=${{ steps.co_disclosures.outcome }}" "deposits=${{ steps.co_deposits.outcome }}" "cost=${{ steps.cost.outcome }}" "news=${{ steps.news.outcome }}" "abs=${{ steps.abs.outcome }}" "abs_full=${{ steps.abs_full.outcome }}" "office=${{ steps.office.outcome }}"; do
+          for p in "rates=${{ steps.rates.outcome }}" "markets=${{ steps.markets.outcome }}" "mp=${{ steps.mp.outcome }}" "dart=${{ steps.dart.outcome }}" "disclosures=${{ steps.co_disclosures.outcome }}" "deposits=${{ steps.co_deposits.outcome }}" "cost=${{ steps.cost.outcome }}" "news=${{ steps.news.outcome }}" "abs=${{ steps.abs.outcome }}" "abs_full=${{ steps.abs_full.outcome }}" "office=${{ steps.office.outcome }}" "office_deals=${{ steps.office_deals.outcome }}"; do
             v="${p#*=}"; [ -z "$v" ] || [ "$v" = "skipped" ] && continue
             echo "${p%%=*}: $v"; [ "$v" = "success" ] || r=1
           done
