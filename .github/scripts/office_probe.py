@@ -4,6 +4,7 @@
 import collections
 import os
 import re
+import socket
 import sys
 import time
 import urllib.error
@@ -28,7 +29,7 @@ def call(url, **q):
     except urllib.error.HTTPError as e:
         return None, None, f"HTTP {e.code}", time.time() - t
     except Exception as e:  # noqa: BLE001
-        return None, None, type(e).__name__, time.time() - t
+        return None, None, f"{type(e).__name__} {getattr(e, 'reason', '')}"[:80], time.time() - t
     try:
         root = ET.fromstring(raw)
     except ET.ParseError:
@@ -54,6 +55,21 @@ def main():
         print("::error::DATA_GO_KR_KEY 없음")
         return 1
     bad = 0
+    print("== 연결(서버별 TCP 접속, 키 미사용)")
+    alive = False
+    for host in ("apis.data.go.kr", "www.data.go.kr", "opendart.fss.or.kr", "ecos.bok.or.kr"):
+        for i in range(2):
+            t = time.time()
+            try:
+                socket.create_connection((host, 443), timeout=12).close()
+                print(f"{host}: 접속 {time.time() - t:.1f}초")
+                alive = alive or host == "apis.data.go.kr"
+                break
+            except OSError as e:
+                print(f"{host}: {type(e).__name__} {time.time() - t:.0f}초")
+    if not alive:
+        print("::error::apis.data.go.kr 접속 불가(이번 러너)")
+        return 1
     print("== 상업업무용 매매 실거래가")
     allrows = []
     for lawd, ym in (("11680", "202611"), ("11140", "202609"), ("41135", "202606"), ("28185", "202603"), ("11680", "201603")):
