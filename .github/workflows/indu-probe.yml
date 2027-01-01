@@ -1,0 +1,19 @@
+name: indu-probe
+
+# 공장·창고 실거래가 API 점검(수동 실행, 호출 3건 안팎). 응답 코드·필드명만 출력
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: 점검
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+        run: python3 .github/scripts/indu_probe.py
