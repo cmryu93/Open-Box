@@ -1,0 +1,116 @@
+"""KOFIA 최근 신용평가 목록(BISCdtRnkHot) 데이터 범위 점검(2027-01-01, 신용등급 증분 수집 전 확인)
+공개 로그에는 집계(건수·분류별 분포·필드 이름)만 출력 — 회사명·종목명·등급 개별 값은 출력하지 않음
+사용: python hot_probe.py <Project-Box 경로> [기간일수=35]
+"""
+import collections
+import datetime as dt
+import json
+import os
+import re
+import sys
+
+PB = sys.argv[1]
+DAYS = int(sys.argv[2]) if len(sys.argv) > 2 else 35
+sys.path.insert(0, os.path.join(PB, "collect"))
+import kofia  # noqa: E402
+
+SKIP_SHOW = {"companyNm", "itemNm", "fileNm", "val10", "issueTimeDiff", "estimateDay", "companyCd", "jurirNo", "rn", "val1", "val2", "val3"}
+today = dt.date.today()
+d0 = today - dt.timedelta(days=DAYS)
+
+
+def hot(sch_data, a, b):
+    root = kofia.call("BISCdtRnkHotSrchSO", "select", "BISCdtRnkHotDTO",
+                      f"<schField>3</schField><creditEstCd></creditEstCd><companyNm></companyNm><schData>{sch_data}</schData>"
+                      f"<standardDt1>{a:%Y%m%d}</standardDt1><standardDt2>{b:%Y%m%d}</standardDt2>", timeout=90)
+    return kofia.rows(root, "BISCdtRnkHotDTO")
+
+
+def norm(s):
+    return re.sub(r"\(주\)|㈜|주식회사|\s|\(|\)", "", s or "")
+
+
+def ag(s):
+    s = s or ""
+    return "KR" if "기업" in s else "KIS" if "한국신용" in s else "NICE" if ("NICE" in s.upper() or "나이스" in s) else (s or "?")
+
+
+def chunks():
+    s = d0
+    while s <= today:
+        e = min(today, s + dt.timedelta(days=6))
+        yield s, e
+        s = e + dt.timedelta(days=1)
+
+
+def main():
+    print(f"기간 {d0} ~ {today} ({DAYS}일), 7일 단위 조회")
+    got = {}
+    for sd in ("1", "2", "3", "4", "5"):
+        rows, bad = [], 0
+        if not kofia.STATS["blocked"]:  # 연속 실패 차단은 조회 구분마다 초기화(403·429 접근 제한이면 그대로 중단)
+            kofia._state["fails"] = 0
+        for a, b in chunks():
+            try:
+                rows += hot(sd, a, b)
+            except Exception as e:  # noqa: BLE001
+                bad += 1
+                print(f"  schData={sd} {a}~{b} 실패: {type(e).__name__}")
+        got[sd] = rows
+        print(f"\n## schData={sd}: {len(rows)}건 (실패 구간 {bad})")
+        if not rows:
+            continue
+        keys = collections.Counter(k for r in rows for k in r)
+        print("필드:", ", ".join(f"{k}({v})" for k, v in keys.most_common()))
+        print("신평사:", dict(collections.Counter(ag(r.get("koreanShotNm")) for r in rows)))
+        for k in keys:
+            if k in SKIP_SHOW:
+                continue
+            c = collections.Counter(r.get(k, "") for r in rows)
+            if len(c) <= 15:
+                print(f"  {k}: {dict(c.most_common())}")
+            else:
+                print(f"  {k}: 값 {len(c)}종(생략), 빈 값 {c.get('', 0)}건")
+        by = collections.Counter((ag(r.get("koreanShotNm")), r.get("absGb", ""), r.get("estimateGbNm", "")) for r in rows)
+        print("신평사×absGb×평가구분:", {"/".join(k): v for k, v in by.most_common(30)})
+
+    # 저장 데이터(회사별 비교공시 조회 결과) 중 기간 내 최신 평정이 Hot 목록에 있는지 — 집계만
+    idx = collections.defaultdict(set)
+    for sd, rows in got.items():
+        for r in rows:
+            idx[(norm(r.get("companyNm")), ag(r.get("koreanShotNm")), (r.get("estimateDay") or "")[:8])].add(sd)
+    print("\n## 저장 데이터 대조(기간 내 평정)")
+    for f in ("contractors.json", "financials.json"):
+        p = os.path.join(PB, "site", "data", f)
+        try:
+            rows = json.load(open(p, encoding="utf-8")).get("rows") or []
+        except (OSError, ValueError):
+            print(f, "읽기 실패")
+            continue
+        tot, hit, miss, where = collections.Counter(), collections.Counter(), collections.Counter(), collections.Counter()
+        for r in rows if isinstance(rows, list) else []:
+            nm = norm(r.get("name") or r.get("corp_name"))
+            for fld in ("ratings", "cp"):
+                for a, v in (r.get(fld) or {}).items():
+                    if not isinstance(v, dict) or not v.get("date"):
+                        continue
+                    d = v["date"].replace("-", "")
+                    if d < d0.strftime("%Y%m%d"):
+                        continue
+                    t = f"{a}/{v.get('type') or fld}/{v.get('kind', '')}"
+                    tot[t] += 1
+                    s = idx.get((nm, a, d))
+                    if s:
+                        hit[t] += 1
+                        where["schData=" + ",".join(sorted(s))] += 1
+                    else:
+                        miss[t] += 1
+        print(f"{f}: 기간 내 평정 {sum(tot.values())}건, Hot 목록 일치 {sum(hit.values())}건, 불일치 {sum(miss.values())}건")
+        for t in sorted(tot):
+            print(f"  {t}: {tot[t]}건 중 일치 {hit[t]}")
+        print("  일치 건의 schData 분포:", dict(where))
+    print("\n" + kofia.summary())
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,43 @@
+name: hot-probe
+
+# KOFIA 최근 신용평가 목록 범위 점검(수동, 2027-01-01): 신용등급 증분 수집 도입 전 확인용
+# 출력은 건수·분류별 분포·필드 이름뿐(회사명·등급 개별 값 없음). Project-Box 는 읽기 키로 필요한 파일만 받음
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "조회 기간(일)"
+        default: "35"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+      - name: 읽기 키 줄바꿈 정리
+        env:
+          K: ${{ secrets.DATA_READ_KEY }}
+        run: python3 .github/scripts/fix_key.py
+      - name: 데이터 저장소 받기(필요한 파일만)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: cmryu93/Project-Box
+          ref: main
+          ssh-key: ${{ env.DATA_KEY }}
+          sparse-checkout: |
+            collect
+            site/data/contractors.json
+            site/data/financials.json
+          sparse-checkout-cone-mode: false
+          path: data
+      - name: 키 정리
+        run: echo "DATA_KEY=" >> "$GITHUB_ENV"
+      - name: 점검
+        timeout-minutes: 20
+        run: python3 .github/scripts/hot_probe.py data "${{ inputs.days }}"
