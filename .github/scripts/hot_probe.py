@@ -14,6 +14,8 @@ DAYS = int(sys.argv[2]) if len(sys.argv) > 2 else 35
 sys.path.insert(0, os.path.join(PB, "collect"))
 import kofia  # noqa: E402
 
+kofia.WAITS = (0, 10)  # 점검용: 호출당 최대 2회 시도(전체 시간 제한 안에서 끝내기)
+
 SKIP_SHOW = {"companyNm", "itemNm", "fileNm", "val10", "issueTimeDiff", "estimateDay", "companyCd", "jurirNo", "rn", "val1", "val2", "val3"}
 today = dt.date.today()
 d0 = today - dt.timedelta(days=DAYS)
@@ -22,7 +24,7 @@ d0 = today - dt.timedelta(days=DAYS)
 def hot(sch_data, a, b):
     root = kofia.call("BISCdtRnkHotSrchSO", "select", "BISCdtRnkHotDTO",
                       f"<schField>3</schField><creditEstCd></creditEstCd><companyNm></companyNm><schData>{sch_data}</schData>"
-                      f"<standardDt1>{a:%Y%m%d}</standardDt1><standardDt2>{b:%Y%m%d}</standardDt2>", timeout=90)
+                      f"<standardDt1>{a:%Y%m%d}</standardDt1><standardDt2>{b:%Y%m%d}</standardDt2>", timeout=45)
     return kofia.rows(root, "BISCdtRnkHotDTO")
 
 
@@ -46,7 +48,18 @@ def chunks():
 def main():
     print(f"기간 {d0} ~ {today} ({DAYS}일), 7일 단위 조회")
     got = {}
+    # 1단계: 조회 구분별 최근 7일만 조회해 범위 확인 → 2단계: 행이 나온 구분만 전체 기간 조회
+    first = {}
     for sd in ("1", "2", "3", "4", "5"):
+        if not kofia.STATS["blocked"]:
+            kofia._state["fails"] = 0
+        try:
+            first[sd] = hot(sd, today - dt.timedelta(days=6), today)
+            print(f"schData={sd}: 최근 7일 {len(first[sd])}건", flush=True)
+        except Exception as e:  # noqa: BLE001
+            first[sd] = None
+            print(f"schData={sd}: 최근 7일 조회 실패 {type(e).__name__}", flush=True)
+    for sd in [k for k, v in first.items() if v]:
         rows, bad = [], 0
         if not kofia.STATS["blocked"]:  # 연속 실패 차단은 조회 구분마다 초기화(403·429 접근 제한이면 그대로 중단)
             kofia._state["fails"] = 0
