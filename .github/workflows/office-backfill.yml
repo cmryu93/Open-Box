@@ -9,6 +9,9 @@ on:
       secs:
         description: "실행 시간(초)"
         default: "3900"
+      hist_only:
+        description: "과거 기사만(1)"
+        default: ""
   schedule:
     - cron: "40 16 * * *"  # 01:40 KST
     - cron: "10 19 * * *"  # 04:10 KST
@@ -26,7 +29,7 @@ jobs:
   backfill:
     runs-on: ubuntu-latest
     environment: data-write
-    timeout-minutes: 120
+    timeout-minutes: 140
     env:
       LOG: store/runlog
     steps:
@@ -61,6 +64,7 @@ jobs:
 
       - name: 나눠 받기
         id: run
+        if: ${{ inputs.hist_only != '1' }}
         timeout-minutes: 72
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
@@ -77,7 +81,7 @@ jobs:
 
       # 매매 당사자 확인용 과거 공시(2016년~). 공공데이터 서버 접속 여부와 무관
       - name: 과거 공시 이어 받기
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && inputs.hist_only != '1' }}
         timeout-minutes: 22
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}  # 리츠 보유 부동산(7일마다)
@@ -89,6 +93,18 @@ jobs:
           mkdir -p "$LOG"
           python -u collect/office_deals.py --backfill > "$LOG/office_deals_backfill.log" 2>&1
 
+      # 이름이 빈 완료 거래의 매도·매수인: 건물명 + 거래 시기로 과거 기사 제목 찾기(한 번 찾은 거래는 다시 찾지 않음)
+      - name: 과거 기사
+        if: ${{ !cancelled() }}
+        timeout-minutes: 18
+        env:
+          HIST_SECS: "900"
+          NAVER_MAP_CLIENT_ID: ${{ secrets.NAVER_MAP_CLIENT_ID }}
+          NAVER_MAP_CLIENT_SECRET: ${{ secrets.NAVER_MAP_CLIENT_SECRET }}
+        run: |
+          mkdir -p "$LOG"
+          python -u collect/office_hist.py > "$LOG/office_hist.log" 2>&1
+
       - name: 데이터 저장소 커밋
         if: ${{ !cancelled() }}  # 실패해도 로그(비공개)는 남김
         timeout-minutes: 4
@@ -97,7 +113,8 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add site/data/office.json store/office
           [ ! -f "$LOG/office_backfill.log" ] || grep -q "할 일 없음" "$LOG/office_backfill.log" || git add "$LOG/office_backfill.log"
-          grep -q "할 일 없음" "$LOG/office_deals_backfill.log" || git add "$LOG/office_deals_backfill.log"
+          [ ! -f "$LOG/office_deals_backfill.log" ] || grep -q "할 일 없음" "$LOG/office_deals_backfill.log" || git add "$LOG/office_deals_backfill.log"
+          [ ! -f "$LOG/office_hist.log" ] || grep -q "검색 0 " "$LOG/office_hist.log" || git add "$LOG/office_hist.log"
           if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
           git commit -q -m "data: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M') KST (office 과거 자료) [skip ci]"  # 배포는 다음 정기 수집 때 한꺼번에
           git pull --rebase -q origin main > /dev/null 2>&1
