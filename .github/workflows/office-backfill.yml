@@ -84,6 +84,6 @@ jobs:
           git add site/data/office.json store/office
           grep -q "할 일 없음" "$LOG/office_backfill.log" || git add "$LOG/office_backfill.log"
           if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
-          git commit -q -m "data: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M') KST (office 과거 자료)"
+          git commit -q -m "data: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M') KST (office 과거 자료) [skip ci]"  # 배포는 다음 정기 수집 때 한꺼번에
           git pull --rebase -q origin main > /dev/null 2>&1
           if git push -q origin HEAD:main > /dev/null 2>&1; then echo "커밋 완료"; else echo "::error::데이터 저장소 푸시 실패"; exit 1; fi

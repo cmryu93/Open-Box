@@ -1,0 +1,58 @@
+name: own-probe
+
+# 소유 대장 자료 시험(1회용, 확인 후 삭제)
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    environment: data-write
+    timeout-minutes: 25
+    steps:
+      # 키 줄바꿈 정리 스크립트를 이 저장소에서 받아 임시 폴더로 옮김(다음 단계가 작업 폴더를 데이터 저장소로 덮어씀)
+      - name: 키 정리 스크립트 받기
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        timeout-minutes: 2
+        with:
+          sparse-checkout: .github/scripts
+          path: _ob
+      - name: 키 줄바꿈 정리
+        timeout-minutes: 1
+        env:
+          K: ${{ secrets.DATA_WRITE_KEY }}
+        run: python3 _ob/.github/scripts/fix_key.py
+
+      - name: 데이터 저장소 받기
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        timeout-minutes: 3
+        with:
+          repository: cmryu93/Project-Box
+          ref: main
+          ssh-key: ${{ env.DATA_KEY }}
+      - name: 정리한 키 지우기(이후 단계 환경변수에서 제거)
+        timeout-minutes: 1
+        run: echo "DATA_KEY=" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        timeout-minutes: 5
+        with:
+          python-version: "3.12"
+
+      - name: 시험
+        timeout-minutes: 18
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+        run: |
+          curl -sSf -o /tmp/p.py "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/.github/scripts/own_probe.py"
+          mkdir -p store/runlog && python3 -u /tmp/p.py store/runlog/own_probe.json 600
+      - name: 데이터 저장소 커밋(배포 생략)
+        timeout-minutes: 2
+        run: |
+          git config user.name "project-box-bot"; git config user.email "actions@users.noreply.github.com"
+          git add store/runlog/own_probe.json; git commit -q -m "probe: 소유 대장 자료 시험 [skip ci]"
+          git pull --rebase -q origin main > /dev/null 2>&1; git push -q origin HEAD:main > /dev/null 2>&1 && echo "커밋 완료"
