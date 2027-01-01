@@ -47,7 +47,7 @@ class Collect(unittest.TestCase):
         self.assertIn("--record", al[0]["run"])
 
     def test_collect_steps_continue_on_error_and_log_to_file(self):
-        for sid in ("rates", "markets", "mp", "dart", "co_disclosures", "co_deposits", "cost", "news", "abs", "abs_full"):
+        for sid in ("rates", "markets", "mp", "dart", "co_disclosures", "co_deposits", "cost", "news", "abs", "abs_full", "office"):
             s = next(s for s in self.steps if s.get("id") == sid)
             self.assertTrue(s.get("continue-on-error"), sid)
             for line in s["run"].splitlines():

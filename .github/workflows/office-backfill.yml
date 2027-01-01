@@ -1,0 +1,78 @@
+name: office-backfill
+
+# 오피스 탭 과거 자료 나눠 받기(2016년~, 서울·인천·경기): 공공데이터포털 일일 한도(1만 회) 안에서 새벽에 이어 받고,
+# 다 받으면 아무것도 하지 않고 끝남(커밋 없음) → 완료 후 이 파일의 schedule 을 지운다.
+# 수집 코드는 데이터 저장소에 있고, 출력은 store/runlog 로만 남긴다(collect.yml 과 같은 방식)
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "40 16 * * *"  # 01:40 KST
+    - cron: "10 19 * * *"  # 04:10 KST
+
+permissions:
+  contents: read
+
+concurrency:
+  group: collect  # 정기 수집과 동시에 커밋하지 않게 같은 줄에 세움
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    environment: data-write
+    timeout-minutes: 100
+    env:
+      LOG: store/runlog
+    steps:
+      # 키 줄바꿈 정리 스크립트를 이 저장소에서 받아 임시 폴더로 옮김(다음 단계가 작업 폴더를 데이터 저장소로 덮어씀)
+      - name: 키 정리 스크립트 받기
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        timeout-minutes: 2
+        with:
+          sparse-checkout: .github/scripts
+          path: _ob
+      - name: 키 줄바꿈 정리
+        timeout-minutes: 1
+        env:
+          K: ${{ secrets.DATA_WRITE_KEY }}
+        run: python3 _ob/.github/scripts/fix_key.py
+
+      - name: 데이터 저장소 받기
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        timeout-minutes: 3
+        with:
+          repository: cmryu93/Project-Box
+          ref: main
+          ssh-key: ${{ env.DATA_KEY }}
+      - name: 정리한 키 지우기(이후 단계 환경변수에서 제거)
+        timeout-minutes: 1
+        run: echo "DATA_KEY=" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        timeout-minutes: 5
+        with:
+          python-version: "3.12"
+
+      - name: 나눠 받기
+        timeout-minutes: 72
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          OFFICE_BACKFILL: "1"
+          OFFICE_SECS: "3900"
+          OFFICE_CALLS: "4200"
+        run: |
+          mkdir -p "$LOG"
+          python -u collect/office.py > "$LOG/office_backfill.log" 2>&1
+
+      - name: 데이터 저장소 커밋
+        if: ${{ !cancelled() }}  # 실패해도 로그(비공개)는 남김
+        timeout-minutes: 4
+        run: |
+          git config user.name "project-box-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add site/data/office.json store/office
+          grep -q "할 일 없음" "$LOG/office_backfill.log" || git add "$LOG/office_backfill.log"
+          if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
+          git commit -q -m "data: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M') KST (office 과거 자료)"
+          git pull --rebase -q origin main > /dev/null 2>&1
+          if git push -q origin HEAD:main > /dev/null 2>&1; then echo "커밋 완료"; else echo "::error::데이터 저장소 푸시 실패"; exit 1; fi
