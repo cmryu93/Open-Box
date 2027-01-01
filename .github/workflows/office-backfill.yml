@@ -5,6 +5,10 @@ name: office-backfill
 # 수집 코드는 데이터 저장소에 있고, 출력은 store/runlog 로만 남긴다(collect.yml 과 같은 방식)
 on:
   workflow_dispatch:
+    inputs:
+      secs:
+        description: "실행 시간(초)"
+        default: "3900"
   schedule:
     - cron: "40 16 * * *"  # 01:40 KST
     - cron: "10 19 * * *"  # 04:10 KST
@@ -58,7 +62,7 @@ jobs:
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           OFFICE_BACKFILL: "1"
-          OFFICE_SECS: "3900"
+          OFFICE_SECS: ${{ inputs.secs || '3900' }}
           OFFICE_CALLS: "4200"
         run: |
           mkdir -p "$LOG"
