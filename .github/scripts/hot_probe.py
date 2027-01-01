@@ -17,7 +17,23 @@ import kofia  # noqa: E402
 kofia.WAITS = (0, 10)  # 점검용: 호출당 최대 2회 시도(전체 시간 제한 안에서 끝내기)
 
 SKIP_SHOW = {"companyNm", "itemNm", "fileNm", "val10", "issueTimeDiff", "estimateDay", "companyCd", "jurirNo", "rn", "val1", "val2", "val3"}
-today = dt.date.today()
+def _stored_max():
+    """저장 데이터의 최신 평정일 — 조회 기간 끝을 여기에 맞춰야 대조가 의미 있음(신용등급 수집이 멈춘 기간 대비)"""
+    best = ""
+    for f in ("contractors.json", "financials.json"):
+        try:
+            rows = json.load(open(os.path.join(PB, "site", "data", f), encoding="utf-8")).get("rows") or []
+        except (OSError, ValueError):
+            continue
+        for r in rows if isinstance(rows, list) else []:
+            for fld in ("ratings", "cp"):
+                for v in (r.get(fld) or {}).values():
+                    if isinstance(v, dict) and (v.get("date") or "") > best:
+                        best = v["date"]
+    return dt.date.fromisoformat(best) if best else None
+
+
+today = min(dt.date.today(), _stored_max() or dt.date.today())
 d0 = today - dt.timedelta(days=DAYS)
 
 
