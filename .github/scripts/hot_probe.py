@@ -54,6 +54,17 @@ def norm(s):
     return re.sub(r"\(주\)|㈜|주식회사|\s|\(|\)", "", s or "")
 
 
+EN = {"NH": "엔에이치", "KB": "케이비", "BNK": "비엔케이", "IBK": "아이비케이", "DB": "디비", "SK": "에스케이", "IM": "아이엠",
+      "JB": "제이비", "OK": "오케이", "LS": "엘에스", "DGB": "디지비", "BC": "비씨", "DS": "디에스", "KDB": "케이디비", "BNP": "비엔피"}
+
+
+def loose(s):
+    s = norm(s).upper()
+    for k, v in sorted(EN.items(), key=lambda x: -len(x[0])):
+        s = s.replace(k, v)
+    return s
+
+
 def ag(s):
     s = s or ""
     return "KR" if "기업" in s else "KIS" if "한국신용" in s else "NICE" if ("NICE" in s.upper() or "나이스" in s) else (s or "?")
@@ -131,6 +142,42 @@ def main():
         for t in sorted(tot):
             print(f"  {t}: {tot[t]}건 중 일치 {hit[t]}")
         print("  일치 건의 schField 분포:", dict(where))
+    # 4차(2027-01-01): 불일치 원인 분류 — 회사명 출력 없이 건수만
+    byag = collections.defaultdict(list)
+    for fld, rows in got.items():
+        for r in rows:
+            byag[ag(r.get("koreanShotNm"))].append((loose(r.get("companyNm")), re.sub(r"\D", "", r.get("estimateDay") or "")[:8], fld))
+    print("\n## 불일치 원인 분류")
+    for f in ("contractors.json", "financials.json"):
+        cls, gap = collections.Counter(), collections.Counter()
+        for r in _rows(f) or []:
+            nm, ln = norm(r.get("name") or r.get("corp_name")), loose(r.get("name") or r.get("corp_name"))
+            for fl in ("ratings", "cp"):
+                for a, v in (r.get(fl) or {}).items():
+                    if not isinstance(v, dict) or not v.get("date"):
+                        continue
+                    d = re.sub(r"\D", "", v["date"])[:8]
+                    if d < d0.strftime("%Y%m%d") or idx.get((nm, a, d)):
+                        continue
+                    same = [x for x in byag.get(a, []) if x[0] == ln or (len(ln) >= 3 and (ln in x[0] or x[0] in ln))]
+                    if same:
+                        if any(x[1] == d for x in same):
+                            cls["이름 표기 차이(같은 날 평정 있음)"] += 1
+                        else:
+                            cls["평가일 다름"] += 1
+                            dd = min(abs((dt.date(int(x[1][:4]), int(x[1][4:6]), int(x[1][6:])) - dt.date(int(d[:4]), int(d[4:6]), int(d[6:]))).days) for x in same if len(x[1]) == 8)
+                            gap["3일 이내" if dd <= 3 else "30일 이내" if dd <= 30 else "30일 초과"] += 1
+                    elif any(x[0] == ln or (len(ln) >= 3 and (ln in x[0] or x[0] in ln)) for o, L in byag.items() if o != a for x in L):
+                        cls[f"{a}: 다른 신평사 평정만 목록에 있음"] += 1
+                    else:
+                        cls[f"{a}/{fl}/{v.get('kind', '')}: 목록에 회사 없음"] += 1
+        print(f"{f}: {dict(cls)} · 평가일 차이: {dict(gap)}")
+    vals = collections.Counter()
+    for rows in got.values():
+        for r in rows[:300]:
+            for k in ("val1", "val2", "val3"):
+                vals[(k, re.sub(r"[0-9]", "9", re.sub(r"[가-힣A-Za-z]", "가", r.get(k) or ""))[:14])] += 1
+    print("val1~3 값 형식(코드 필드 여부 확인):", dict(vals.most_common(12)))
     print("\n" + kofia.summary())
 
 
