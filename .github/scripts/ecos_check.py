@@ -62,7 +62,7 @@ def main():
             print(f"| {s['key']} | {s['kofia']} | {hit['ITEM_NAME']}({code}) | {how} | 조회 실패 {type(e).__name__} | | | | | | | |")
             continue
         e = {r["TIME"]: float(r["DATA_VALUE"]) for r in rows if r.get("DATA_VALUE") not in (None, "", "-")}
-        k = {d: v for d, v in hist.get(nrm(s["kofia"]), {}).items() if start.strftime("%Y%m%d") <= d <= end.strftime("%Y%m%d")}
+        k = {d: v for d, v in hist.get(re.sub(r"\s+", "", s["kofia"]), {}).items() if start.strftime("%Y%m%d") <= d <= end.strftime("%Y%m%d")}
         both = sorted(set(e) & set(k))
         diffs = [round((k[d] - e[d]) * 100, 3) for d in both]
         ex = sum(1 for x in diffs if abs(x) < 0.05)
