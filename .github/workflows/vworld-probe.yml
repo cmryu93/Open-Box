@@ -1,0 +1,13 @@
+name: vworld-probe
+# 1회용: 브이월드 서버가 GitHub 실행 서버에서 열리는지(인증키 없이 응답 코드만) 확인 후 삭제
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - timeout-minutes: 4
+        run: |
+          for i in 1 2 3 4; do curl -s -o r.txt -m 20 -w "HTTP %{http_code} %{time_total}s exit " "https://api.vworld.kr/ned/data/getPossessionAttr?pnu=1168010100107060000&format=json&numOfRows=10&pageNo=1&key=TEST" || true; echo "$?"; head -c 300 r.txt 2>/dev/null; echo; done
