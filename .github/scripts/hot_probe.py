@@ -37,9 +37,9 @@ today = min(dt.date.today(), _stored_max() or dt.date.today())
 d0 = today - dt.timedelta(days=DAYS)
 
 
-def hot(sch_data, a, b):
+def hot(sch_data, a, b, field="3"):
     root = kofia.call("BISCdtRnkHotSrchSO", "select", "BISCdtRnkHotDTO",
-                      f"<schField>3</schField><creditEstCd></creditEstCd><companyNm></companyNm><schData>{sch_data}</schData>"
+                      f"<schField>{field}</schField><creditEstCd></creditEstCd><companyNm></companyNm><schData>{sch_data}</schData>"
                       f"<standardDt1>{a:%Y%m%d}</standardDt1><standardDt2>{b:%Y%m%d}</standardDt2>", timeout=45)
     return kofia.rows(root, "BISCdtRnkHotDTO")
 
@@ -64,6 +64,22 @@ def chunks():
 def main():
     print(f"기간 {d0} ~ {today} ({DAYS}일), 7일 단위 조회")
     got = {}
+    # 0단계(2027-01-01 2차): schField(채권 구분 추정) 1~4별 최근 7일 — bondGb·등급 분포만
+    for fld in ("1", "2", "4"):
+        if not kofia.STATS["blocked"]:
+            kofia._state["fails"] = 0
+        try:
+            rows = hot("1", today - dt.timedelta(days=6), today, field=fld)
+        except Exception as e:  # noqa: BLE001
+            print(f"schField={fld}: 조회 실패 {type(e).__name__}", flush=True)
+            continue
+        print(f"schField={fld}: 최근 7일 {len(rows)}건, bondGb {dict(collections.Counter(r.get('bondGb', '') for r in rows))}, "
+              f"absGb {dict(collections.Counter(r.get('absGb', '') for r in rows))}, "
+              f"신평사 {dict(collections.Counter(ag(r.get('koreanShotNm')) for r in rows))}", flush=True)
+        if rows:
+            print("  등급 분포:", dict(collections.Counter(r.get("creditEstRnkNm", "") for r in rows).most_common()))
+            print("  전망 값 있음:", sum(1 for r in rows if r.get("outlook")), "· 평가일 형식:",
+                  dict(collections.Counter(re.sub(r"\d", "9", r.get("estimateDay") or "") for r in rows)))
     # 1단계: 조회 구분별 최근 7일만 조회해 범위 확인 → 2단계: 행이 나온 구분만 전체 기간 조회
     first = {}
     for sd in ("1", "2", "3", "4", "5"):
@@ -100,6 +116,8 @@ def main():
                 print(f"  {k}: {dict(c.most_common())}")
             else:
                 print(f"  {k}: 값 {len(c)}종(생략), 빈 값 {c.get('', 0)}건")
+        print("  등급 분포(schField=3):", dict(collections.Counter(r.get("creditEstRnkNm", "") for r in rows).most_common()))
+        print("  평가일 형식:", dict(collections.Counter(re.sub(r"\d", "9", r.get("estimateDay") or "") for r in rows)))
         by = collections.Counter((ag(r.get("koreanShotNm")), r.get("absGb", ""), r.get("estimateGbNm", "")) for r in rows)
         print("신평사×absGb×평가구분:", {"/".join(k): v for k, v in by.most_common(30)})
 
@@ -107,7 +125,7 @@ def main():
     idx = collections.defaultdict(set)
     for sd, rows in got.items():
         for r in rows:
-            idx[(norm(r.get("companyNm")), ag(r.get("koreanShotNm")), (r.get("estimateDay") or "")[:8])].add(sd)
+            idx[(norm(r.get("companyNm")), ag(r.get("koreanShotNm")), re.sub(r"\D", "", r.get("estimateDay") or "")[:8])].add(sd)
     print("\n## 저장 데이터 대조(기간 내 평정)")
     for f in ("contractors.json", "financials.json"):
         p = os.path.join(PB, "site", "data", f)
@@ -123,7 +141,7 @@ def main():
                 for a, v in (r.get(fld) or {}).items():
                     if not isinstance(v, dict) or not v.get("date"):
                         continue
-                    d = v["date"].replace("-", "")
+                    d = re.sub(r"\D", "", v["date"])[:8]
                     if d < d0.strftime("%Y%m%d"):
                         continue
                     t = f"{a}/{v.get('type') or fld}/{v.get('kind', '')}"
