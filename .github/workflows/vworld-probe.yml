@@ -10,4 +10,8 @@ jobs:
     steps:
       - timeout-minutes: 4
         run: |
-          for i in 1 2 3 4; do curl -s -o r.txt -m 20 -w "HTTP %{http_code} %{time_total}s exit " "https://api.vworld.kr/ned/data/getPossessionAttr?pnu=1168010100107060000&format=json&numOfRows=10&pageNo=1&key=TEST" || true; echo "$?"; head -c 300 r.txt 2>/dev/null; echo; done
+          set +e
+          for u in "https://api.vworld.kr/ned/data/getPossessionAttr?pnu=1168010100107060000&format=json&key=TEST" "https://www.vworld.kr/" "https://api.vworld.kr/req/address?service=address&request=getcoord&key=TEST"; do
+          for i in 1 2 3; do curl -sS -o r.txt -m 20 -w "HTTP %{http_code} %{time_total}s\n" "$u" 2>&1; echo "exit $?"; done; done
+          head -c 300 r.txt
+          exit 0
