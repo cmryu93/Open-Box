@@ -17,15 +17,21 @@ import kofia  # noqa: E402
 kofia.WAITS = (0, 10)  # 점검용: 호출당 최대 2회 시도(전체 시간 제한 안에서 끝내기)
 
 SKIP_SHOW = {"companyNm", "itemNm", "fileNm", "val10", "issueTimeDiff", "estimateDay", "companyCd", "jurirNo", "rn", "val1", "val2", "val3"}
+def _rows(f):
+    try:
+        d = json.load(open(os.path.join(PB, "site", "data", f), encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if isinstance(d.get("rows"), list):
+        return d["rows"]
+    return [c for k in ("card", "capital", "securities") for c in (d.get(k) or [])]
+
+
 def _stored_max():
     """저장 데이터의 최신 평정일 — 조회 기간 끝을 여기에 맞춰야 대조가 의미 있음(신용등급 수집이 멈춘 기간 대비)"""
     best = ""
     for f in ("contractors.json", "financials.json"):
-        try:
-            rows = json.load(open(os.path.join(PB, "site", "data", f), encoding="utf-8")).get("rows") or []
-        except (OSError, ValueError):
-            continue
-        for r in rows if isinstance(rows, list) else []:
+        for r in _rows(f) or []:
             for fld in ("ratings", "cp"):
                 for v in (r.get(fld) or {}).values():
                     if isinstance(v, dict) and (v.get("date") or "") > best:
@@ -64,74 +70,41 @@ def chunks():
 def main():
     print(f"기간 {d0} ~ {today} ({DAYS}일), 7일 단위 조회")
     got = {}
-    # 0단계(2027-01-01 2차): schField(채권 구분 추정) 1~4별 최근 7일 — bondGb·등급 분포만
+    # 3차(2027-01-01): 채권 구분(schField) 1 회사채·2·4 단기물을 전체 기간 조회 → 저장 데이터 대조
+    # (2차 결과: 1=bondGb1 회사채·전망 포함, 2·4=단기등급, 3=유동화·전단채(abs가 쓰는 목록))
+    got = {}
     for fld in ("1", "2", "4"):
-        if not kofia.STATS["blocked"]:
-            kofia._state["fails"] = 0
-        try:
-            rows = hot("1", today - dt.timedelta(days=6), today, field=fld)
-        except Exception as e:  # noqa: BLE001
-            print(f"schField={fld}: 조회 실패 {type(e).__name__}", flush=True)
-            continue
-        print(f"schField={fld}: 최근 7일 {len(rows)}건, bondGb {dict(collections.Counter(r.get('bondGb', '') for r in rows))}, "
-              f"absGb {dict(collections.Counter(r.get('absGb', '') for r in rows))}, "
-              f"신평사 {dict(collections.Counter(ag(r.get('koreanShotNm')) for r in rows))}", flush=True)
-        if rows:
-            print("  등급 분포:", dict(collections.Counter(r.get("creditEstRnkNm", "") for r in rows).most_common()))
-            print("  전망 값 있음:", sum(1 for r in rows if r.get("outlook")), "· 평가일 형식:",
-                  dict(collections.Counter(re.sub(r"\d", "9", r.get("estimateDay") or "") for r in rows)))
-    # 1단계: 조회 구분별 최근 7일만 조회해 범위 확인 → 2단계: 행이 나온 구분만 전체 기간 조회
-    first = {}
-    for sd in ("1", "2", "3", "4", "5"):
-        if not kofia.STATS["blocked"]:
-            kofia._state["fails"] = 0
-        try:
-            first[sd] = hot(sd, today - dt.timedelta(days=6), today)
-            print(f"schData={sd}: 최근 7일 {len(first[sd])}건", flush=True)
-        except Exception as e:  # noqa: BLE001
-            first[sd] = None
-            print(f"schData={sd}: 최근 7일 조회 실패 {type(e).__name__}", flush=True)
-    for sd in [k for k, v in first.items() if v]:
         rows, bad = [], 0
-        if not kofia.STATS["blocked"]:  # 연속 실패 차단은 조회 구분마다 초기화(403·429 접근 제한이면 그대로 중단)
+        if not kofia.STATS["blocked"]:
             kofia._state["fails"] = 0
         for a, b in chunks():
             try:
-                rows += hot(sd, a, b)
+                rows += hot("1", a, b, field=fld)
             except Exception as e:  # noqa: BLE001
                 bad += 1
-                print(f"  schData={sd} {a}~{b} 실패: {type(e).__name__}")
-        got[sd] = rows
-        print(f"\n## schData={sd}: {len(rows)}건 (실패 구간 {bad})")
+                print(f"  schField={fld} {a}~{b} 실패: {type(e).__name__}", flush=True)
+        got[fld] = rows
+        print(f"\n## schField={fld}: {len(rows)}건 (실패 구간 {bad})", flush=True)
         if not rows:
             continue
-        keys = collections.Counter(k for r in rows for k in r)
-        print("필드:", ", ".join(f"{k}({v})" for k, v in keys.most_common()))
         print("신평사:", dict(collections.Counter(ag(r.get("koreanShotNm")) for r in rows)))
-        for k in keys:
-            if k in SKIP_SHOW:
-                continue
-            c = collections.Counter(r.get(k, "") for r in rows)
-            if len(c) <= 15:
-                print(f"  {k}: {dict(c.most_common())}")
-            else:
-                print(f"  {k}: 값 {len(c)}종(생략), 빈 값 {c.get('', 0)}건")
-        print("  등급 분포(schField=3):", dict(collections.Counter(r.get("creditEstRnkNm", "") for r in rows).most_common()))
-        print("  평가일 형식:", dict(collections.Counter(re.sub(r"\d", "9", r.get("estimateDay") or "") for r in rows)))
-        by = collections.Counter((ag(r.get("koreanShotNm")), r.get("absGb", ""), r.get("estimateGbNm", "")) for r in rows)
-        print("신평사×absGb×평가구분:", {"/".join(k): v for k, v in by.most_common(30)})
+        print("bondGb:", dict(collections.Counter(r.get("bondGb", "") for r in rows)), "absGb:", dict(collections.Counter(r.get("absGb", "") for r in rows)))
+        print("전망 값 있음:", sum(1 for r in rows if r.get("outlook")), "· 전망 분포:", dict(collections.Counter(r.get("outlook", "") for r in rows).most_common(8)))
+        print("워치 값 있음:", sum(1 for r in rows if r.get("creditWatch")))
+        print("회사 수:", len({norm(r.get("companyNm")) for r in rows}), "· 회사·신평사별 중복(같은 기간 여러 건):",
+              sum(1 for v in collections.Counter((norm(r.get("companyNm")), ag(r.get("koreanShotNm"))) for r in rows).values() if v > 1))
 
     # 저장 데이터(회사별 비교공시 조회 결과) 중 기간 내 최신 평정이 Hot 목록에 있는지 — 집계만
     idx = collections.defaultdict(set)
+    names = set()
     for sd, rows in got.items():
         for r in rows:
+            names.add((norm(r.get("companyNm")), ag(r.get("koreanShotNm"))))
             idx[(norm(r.get("companyNm")), ag(r.get("koreanShotNm")), re.sub(r"\D", "", r.get("estimateDay") or "")[:8])].add(sd)
     print("\n## 저장 데이터 대조(기간 내 평정)")
     for f in ("contractors.json", "financials.json"):
-        p = os.path.join(PB, "site", "data", f)
-        try:
-            rows = json.load(open(p, encoding="utf-8")).get("rows") or []
-        except (OSError, ValueError):
+        rows = _rows(f)
+        if rows is None:
             print(f, "읽기 실패")
             continue
         tot, hit, miss, where = collections.Counter(), collections.Counter(), collections.Counter(), collections.Counter()
@@ -149,13 +122,15 @@ def main():
                     s = idx.get((nm, a, d))
                     if s:
                         hit[t] += 1
-                        where["schData=" + ",".join(sorted(s))] += 1
+                        where["schField=" + ",".join(sorted(s))] += 1
                     else:
                         miss[t] += 1
+                        if (nm, a) in names:
+                            where["회사·신평사는 있고 평가일 다름"] += 1
         print(f"{f}: 기간 내 평정 {sum(tot.values())}건, Hot 목록 일치 {sum(hit.values())}건, 불일치 {sum(miss.values())}건")
         for t in sorted(tot):
             print(f"  {t}: {tot[t]}건 중 일치 {hit[t]}")
-        print("  일치 건의 schData 분포:", dict(where))
+        print("  일치 건의 schField 분포:", dict(where))
     print("\n" + kofia.summary())
 
 
