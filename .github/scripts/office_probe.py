@@ -50,57 +50,40 @@ def shape(s):
     return re.sub(r"\d", "9", s or "(빈 값)")
 
 
-def main():
-    if not KEY:
-        print("::error::DATA_GO_KR_KEY 없음")
-        return 1
-    bad = 0
-    print("== 연결(서버별 TCP 접속, 키 미사용)")
-    alive = False
-    for host in ("apis.data.go.kr", "www.data.go.kr", "opendart.fss.or.kr", "ecos.bok.or.kr"):
-        for i in range(2):
-            t = time.time()
-            try:
-                socket.create_connection((host, 443), timeout=12).close()
-                print(f"{host}: 접속 {time.time() - t:.1f}초")
-                alive = alive or host == "apis.data.go.kr"
-                break
-            except OSError as e:
-                print(f"{host}: {type(e).__name__} {time.time() - t:.0f}초")
-    if not alive:
-        print("::error::apis.data.go.kr 접속 불가(이번 러너)")
-        return 1
-    print("== 상업업무용 매매 실거래가")
-    allrows = []
-    for lawd, ym in (("11680", "202611"), ("11140", "202609"), ("41135", "202606"), ("28185", "202603"), ("11680", "201603")):
-        items, total, msg, sec = call(NRG, LAWD_CD=lawd, DEAL_YMD=ym, pageNo=1, numOfRows=1000)
-        print(f"{lawd} {ym}: {msg}, 전체 {total}, 받은 {len(items or [])}건, {sec:.1f}초")
-        bad += items is None
-        allrows += items or []
-    if allrows:
-        print("필드:", ", ".join(sorted({k for x in allrows for k in x})))
-        for f in ("buildingType", "buildingUse", "shareDealingType", "slerGbn", "buyerGbn", "dealingGbn", "cdealType"):
-            print(f"  {f}:", dict(collections.Counter(x.get(f, "(없음)") for x in allrows).most_common(12)))
-        for bt in {x.get("buildingType", "") for x in allrows}:
-            print(f"  지번 형태[{bt}]:", dict(collections.Counter(shape(x.get("jibun")) if "*" not in x.get("jibun", "") else re.sub(r"\d", "9", x["jibun"]) for x in allrows if x.get("buildingType", "") == bt).most_common(6)))
-        print("  연면적 2,000평 이상:", sum(num(x.get("buildingAr")) >= M2 for x in allrows), "건")
-    print("== 건축물대장 표제부")
-    for name, q in (("역삼동 전체, 100건", dict(sigunguCd="11680", bjdongCd="10100", numOfRows=100)),
-                    ("역삼동 전체, 1000건", dict(sigunguCd="11680", bjdongCd="10100", numOfRows=1000)),
-                    ("서현동 전체, 100건", dict(sigunguCd="41135", bjdongCd="10500", numOfRows=100))):
-        items, total, msg, sec = call(TITLE, pageNo=1, **q)
-        print(f"{name}: {msg}, 전체 {total}, 받은 {len(items or [])}건, {sec:.1f}초")
-        bad += items is None
-        if items and q["numOfRows"] == 100:
-            print("필드:", ", ".join(items[0]))
-            print("  주용도:", dict(collections.Counter(x.get("mainPurpsCdNm", "") for x in items).most_common(6)), "대장종류:", dict(collections.Counter(x.get("regstrKindCdNm", "") for x in items)))
-    print("== 건축인허가 기본개요")
-    items, total, msg, sec = call(PERMIT, sigunguCd="11680", bjdongCd="10100", numOfRows=10, pageNo=1)
-    print(f"역삼동: {msg}, 전체 {total}, {sec:.1f}초")
-    if items:
-        print("필드:", ", ".join(items[0]))
-    return 1 if bad else 0
+def retry(url, **q):
+    for i in range(3):
+        r = call(url, **q)
+        if r[0] is not None:
+            return r
+        time.sleep(3 * (i + 1))
+    return r
+
+
+def codes():
+    """행정구역 개편(2026 인천·화성) 지역코드 확인: 지역 이름·건수만"""
+    from concurrent.futures import ThreadPoolExecutor
+    cand = [str(c) for c in list(range(28100, 28330)) + list(range(41190, 41200)) + list(range(41590, 41600))]
+    found = {}
+    with ThreadPoolExecutor(5) as ex:
+        for ym in ("202609", "202603", "201903"):
+            for c, r in zip(cand, ex.map(lambda c: retry(NRG, LAWD_CD=c, DEAL_YMD=ym, pageNo=1, numOfRows=1), cand)):
+                if r[0] is None:
+                    print("실패", c, ym, r[2])
+                elif r[1]:
+                    found.setdefault(c, {})[ym] = (r[1], r[0][0].get("sggNm"), r[0][0].get("sggCd"))
+        for c, v in sorted(found.items()):
+            print(c, v)
+        print("== 대장: 지역코드별 법정동(끝자리 100 단위)")
+        for c in sorted(set(found) | {"28110", "28140", "28260", "41590"}):
+            sub = [f"{n}00" for n in range(101, 151)]
+            out = []
+            for b, r in zip(sub, ex.map(lambda b: retry(TITLE, sigunguCd=c, bjdongCd=b, pageNo=1, numOfRows=1), sub)):
+                if r[0]:
+                    out.append(f"{b}:{(r[0][0].get('platPlc') or '').split(' ')[2:4]}:{r[1]}")
+            print(c, len(out), " ".join(out).replace("'", ""))
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    if not KEY:
+        sys.exit("DATA_GO_KR_KEY 없음")
+    codes()

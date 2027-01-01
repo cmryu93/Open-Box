@@ -14,14 +14,14 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     environment: data-write  # DATA_GO_KR_KEY 가 이 환경 또는 저장소 Secrets 에 있음
-    timeout-minutes: 8
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         timeout-minutes: 2
         with:
           sparse-checkout: .github/scripts
       - name: 공공 API 연결 시험
-        timeout-minutes: 6
+        timeout-minutes: 17
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
         run: python3 .github/scripts/office_probe.py
