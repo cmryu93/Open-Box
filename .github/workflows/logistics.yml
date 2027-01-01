@@ -11,6 +11,10 @@ on:
       only:
         description: "시군구 코드만(쉼표, 비우면 전체)"
         default: ""
+  schedule:  # 과거 자료를 다 받으면 할 일 없이 끝남(커밋 없음) → 완료 후 schedule 을 지운다
+    - cron: "10 17 * * *"  # 02:10 KST
+    - cron: "40 19 * * *"  # 04:40 KST
+    - cron: "40 12 * * *"  # 21:40 KST
 
 permissions:
   contents: read
@@ -62,6 +66,7 @@ jobs:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           LOGIS_SECS: ${{ inputs.secs || '3900' }}
           LOGIS_ONLY: ${{ inputs.only }}
+          LOGIS_BACKFILL: "1"
           NAVER_MAP_CLIENT_ID: ${{ secrets.NAVER_MAP_CLIENT_ID }}
           NAVER_MAP_CLIENT_SECRET: ${{ secrets.NAVER_MAP_CLIENT_SECRET }}
         run: |
@@ -76,11 +81,12 @@ jobs:
         run: |
           git config user.name "project-box-bot"
           git config user.email "actions@users.noreply.github.com"
+          if grep -q "할 일 없음" "$LOG/logistics.log"; then echo "과거 자료 완료"; exit 0; fi
           for p in site/data/logistics.json store/logistics "$LOG/logistics.log"; do [ -e "$p" ] && git add "$p"; done
           if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
           git commit -q -m "data: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M') KST (물류센터) [skip ci]"
           for i in 1 2 3; do
-            git pull --rebase -q origin main > /dev/null 2>&1
+            git pull --rebase -q -X theirs origin main > /dev/null 2>&1  # 같은 파일이 겹치면 이번 실행 결과를 씀
             if git push -q origin HEAD:main > /dev/null 2>&1; then echo "커밋 완료"; exit 0; fi
             sleep 5
           done
