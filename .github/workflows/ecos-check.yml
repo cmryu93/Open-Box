@@ -1,0 +1,42 @@
+name: ecos-check
+
+# 금리 8종 ECOS 매핑 검증(2027-01-01, Project-Box PR #59 병합 전): 항목 메타데이터와 KOFIA 이력 대조 집계,
+# ECOS 최신 기준일을 여러 시각에 기록해 반영 시각 추정. 확인이 끝나면 예약 실행을 지운다(2027-01-09 전후)
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "40 0,3,7,10,13 * * 1-5"   # KST 09:40·12:40·16:40·19:40·22:40 평일
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+      - name: 읽기 키 줄바꿈 정리
+        env:
+          K: ${{ secrets.DATA_READ_KEY }}
+        run: python3 .github/scripts/fix_key.py
+      - name: 데이터 저장소 받기(필요한 파일만)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: cmryu93/Project-Box
+          ref: main
+          ssh-key: ${{ env.DATA_KEY }}
+          sparse-checkout: |
+            config/rates.json
+            store/kofia_hist.json
+          sparse-checkout-cone-mode: false
+          path: data
+      - name: 키 정리
+        run: echo "DATA_KEY=" >> "$GITHUB_ENV"
+      - name: 대조
+        timeout-minutes: 5
+        env:
+          ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
+        run: python3 -u .github/scripts/ecos_check.py data 400
