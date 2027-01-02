@@ -124,6 +124,18 @@ jobs:
           mkdir -p "$LOG"
           python -u collect/office_detail.py > "$LOG/office_detail.log" 2>&1
 
+      # 입주사: 상가업소(건물마다 90일에 한 번), 상장회사 본점 주소(180일에 한 번)
+      - name: 입주사
+        if: ${{ !cancelled() && inputs.hist_only != '1' && steps.run.outputs.skip != '1' }}
+        timeout-minutes: 12
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+          TENANT_SECS: "600"
+        run: |
+          mkdir -p "$LOG"
+          python -u collect/office_tenant.py > "$LOG/office_tenant.log" 2>&1
+
       - name: 데이터 저장소 커밋
         if: ${{ !cancelled() }}  # 실패해도 로그(비공개)는 남김
         timeout-minutes: 4
@@ -132,6 +144,7 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add site/data/office.json site/data/office_detail.json store/office
           [ ! -f "$LOG/office_detail.log" ] || grep -q "할 일 없음" "$LOG/office_detail.log" || git add "$LOG/office_detail.log"
+          [ ! -f "$LOG/office_tenant.log" ] || git add "$LOG/office_tenant.log"
           [ ! -f "$LOG/office_backfill.log" ] || grep -q "할 일 없음" "$LOG/office_backfill.log" || git add "$LOG/office_backfill.log"
           [ ! -f "$LOG/office_deals_backfill.log" ] || grep -q "할 일 없음" "$LOG/office_deals_backfill.log" || git add "$LOG/office_deals_backfill.log"
           [ ! -f "$LOG/office_hist.log" ] || grep -q "검색 0 " "$LOG/office_hist.log" || git add "$LOG/office_hist.log"
