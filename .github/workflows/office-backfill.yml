@@ -9,6 +9,12 @@ on:
       secs:
         description: "실행 시간(초)"
         default: "3900"
+      detail_secs:
+        description: "건물 상세 수집 시간(초)"
+        default: ""
+      detail_calls:
+        description: "건물 상세 호출 수"
+        default: ""
       hist_only:
         description: "과거 기사만(1)"
         default: ""
@@ -105,13 +111,27 @@ jobs:
           mkdir -p "$LOG"
           python -u collect/office_hist.py > "$LOG/office_hist.log" 2>&1
 
+      # 건물 상세창용 층별 용도·승강기·구조(건축물대장 하루 몫 안에서 나눠 받음)
+      - name: 건물 상세
+        if: ${{ !cancelled() && inputs.hist_only != '1' && steps.run.outputs.skip != '1' }}
+        timeout-minutes: 14
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          DETAIL_SECS: ${{ inputs.detail_secs || '660' }}
+          DETAIL_CALLS: ${{ inputs.detail_calls || '1500' }}
+          NAVER_MAP_CLIENT_ID: ""
+        run: |
+          mkdir -p "$LOG"
+          python -u collect/office_detail.py > "$LOG/office_detail.log" 2>&1
+
       - name: 데이터 저장소 커밋
         if: ${{ !cancelled() }}  # 실패해도 로그(비공개)는 남김
         timeout-minutes: 4
         run: |
           git config user.name "project-box-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add site/data/office.json store/office
+          git add site/data/office.json site/data/office_detail.json store/office
+          [ ! -f "$LOG/office_detail.log" ] || grep -q "할 일 없음" "$LOG/office_detail.log" || git add "$LOG/office_detail.log"
           [ ! -f "$LOG/office_backfill.log" ] || grep -q "할 일 없음" "$LOG/office_backfill.log" || git add "$LOG/office_backfill.log"
           [ ! -f "$LOG/office_deals_backfill.log" ] || grep -q "할 일 없음" "$LOG/office_deals_backfill.log" || git add "$LOG/office_deals_backfill.log"
           [ ! -f "$LOG/office_hist.log" ] || grep -q "검색 0 " "$LOG/office_hist.log" || git add "$LOG/office_hist.log"
